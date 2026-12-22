@@ -13,6 +13,10 @@
     "slop": {
       "weight": 5,
       "blocking": true
+    },
+    "shellcheck": {
+      "enabled": false,
+      "note": "The preset passes the literal glob **/*.sh with no shell to expand it. Where shellcheck is installed it receives a nonexistent path, errors in about 19ms, and scores 0.0, which drops the repository below the floor for having no shell scripts at all. Re-enable this adapter in the same change that adds the first .sh or .bash file; the 'shellcheck waiver still holds' step in the gate fails until it is."
     }
   },
   "adapters": [
