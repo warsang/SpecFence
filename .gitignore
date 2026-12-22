@@ -1,0 +1,7 @@
+node_modules/
+.slopbuster/brief.md
+slopbuster.md
+slopbuster.sarif
+target/
+*.gif
+!docs/**/*.gif

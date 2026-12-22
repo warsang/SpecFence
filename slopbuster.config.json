@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "minScore": 90,
+  "tolerance": 0.05,
+  "requiredChecks": [
+    "slop gate",
+    "planning record",
+    "spec model"
+  ],
+  "scopes": [],
+  "rules": {},
+  "gates": {
+    "slop": {
+      "weight": 5,
+      "blocking": true
+    }
+  },
+  "adapters": [
+    {
+      "id": "eslint",
+      "title": "ESLint",
+      "detect": [
+        "file:eslint.config.*",
+        "file:.eslintrc*"
+      ],
+      "command": "eslint",
+      "args": [
+        ".",
+        "--max-warnings",
+        "0",
+        "--format",
+        "json"
+      ],
+      "parse": "eslint-json",
+      "weight": 3,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 900000,
+      "note": "one warning fails the gate, exactly like an error"
+    },
+    {
+      "id": "biome",
+      "title": "Biome",
+      "detect": [
+        "file:biome.json",
+        "file:biome.jsonc"
+      ],
+      "command": "biome",
+      "args": [
+        "check",
+        "--reporter=summary"
+      ],
+      "parse": "stream",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 300000,
+      "pattern": "^(?<file>[^\\s:][^:]*?):(?<line>\\d+)(?::(?<column>\\d+))?\\s+(?<message>.+)$"
+    },
+    {
+      "id": "tsc",
+      "title": "TypeScript typecheck",
+      "detect": [
+        "file:tsconfig.*json"
+      ],
+      "command": "tsc",
+      "args": [
+        "--noEmit"
+      ],
+      "parse": "stream",
+      "weight": 3,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 900000,
+      "pattern": "^(?<file>[^\\s(].*?)\\((?<line>\\d+),(?<column>\\d+)\\):\\s+(?<message>.+)$"
+    },
+    {
+      "id": "node-test",
+      "title": "node:test",
+      "detect": [
+        "file:**/*.test.ts",
+        "file:**/*.test.js",
+        "file:**/*.test.mjs",
+        "file:**/*.test.tsx"
+      ],
+      "command": "node",
+      "args": [
+        "--test",
+        "--test-reporter=spec"
+      ],
+      "parse": "exit",
+      "weight": 3,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 1800000,
+      "note": "runs the suite the repository already has; a failing test is a failing gate"
+    },
+    {
+      "id": "ruff",
+      "title": "Ruff",
+      "detect": [
+        "file:ruff.toml",
+        "file:.ruff.toml"
+      ],
+      "command": "ruff",
+      "args": [
+        "check",
+        "--output-format",
+        "concise",
+        "."
+      ],
+      "parse": "stream",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 300000,
+      "pattern": "^(?<file>[^\\s:][^:]*?):(?<line>\\d+)(?::(?<column>\\d+))?:\\s+(?<message>.+)$"
+    },
+    {
+      "id": "mypy",
+      "title": "mypy",
+      "detect": [
+        "file:mypy.ini",
+        "file:.mypy.ini"
+      ],
+      "command": "mypy",
+      "args": [
+        ".",
+        "--no-error-summary",
+        "--show-column-numbers"
+      ],
+      "parse": "stream",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 900000,
+      "pattern": "^(?<file>[^\\s:][^:]*?):(?<line>\\d+):(?<column>\\d+):\\s+(?:error|note|warning):\\s+(?<message>.+)$"
+    },
+    {
+      "id": "go-vet",
+      "title": "go vet",
+      "detect": [
+        "file:go.mod"
+      ],
+      "command": "go",
+      "args": [
+        "vet",
+        "./..."
+      ],
+      "parse": "exit",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 600000
+    },
+    {
+      "id": "cargo-clippy",
+      "title": "clippy",
+      "detect": [
+        "file:Cargo.toml"
+      ],
+      "command": "cargo",
+      "args": [
+        "clippy",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "parse": "exit",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 900000
+    },
+    {
+      "id": "shellcheck",
+      "title": "ShellCheck",
+      "detect": [
+        "bin:shellcheck"
+      ],
+      "command": "shellcheck",
+      "args": [
+        "--format=gcc",
+        "--severity=warning",
+        "**/*.sh"
+      ],
+      "parse": "stream",
+      "weight": 1,
+      "blocking": false,
+      "enabled": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "semgrep",
+      "title": "Semgrep",
+      "detect": [
+        "bin:semgrep"
+      ],
+      "command": "semgrep",
+      "args": [
+        "--error",
+        "--quiet",
+        "--sarif",
+        "--config",
+        "auto"
+      ],
+      "parse": "sarif",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 1800000,
+      "note": "the auto ruleset needs network access on first run"
+    },
+    {
+      "id": "gitleaks",
+      "title": "gitleaks",
+      "detect": [
+        "bin:gitleaks",
+        "file:.gitleaks.toml"
+      ],
+      "command": "gitleaks",
+      "args": [
+        "detect",
+        "--no-banner",
+        "--redact"
+      ],
+      "parse": "exit",
+      "weight": 3,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "actionlint",
+      "title": "actionlint",
+      "detect": [
+        "bin:actionlint"
+      ],
+      "command": "actionlint",
+      "args": [],
+      "parse": "stream",
+      "weight": 1,
+      "blocking": false,
+      "enabled": true,
+      "timeoutMs": 300000,
+      "pattern": "^(?<file>[^\\s:][^:]*?):(?<line>\\d+)(?::(?<column>\\d+))?:\\s+(?<message>.+)$"
+    },
+    {
+      "id": "specular-findings",
+      "title": "Specular findings",
+      "detect": [
+        "artifact:spec/findings.json"
+      ],
+      "parse": "specular-findings",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 5000,
+      "source": "artifact",
+      "artifact": "spec/findings.json",
+      "note": "reads the artifact Specular leaves behind; Specular needs Java and TLC, so it is never executed here"
+    },
+    {
+      "id": "desloppify-scan",
+      "title": "desloppify scan",
+      "detect": [
+        "bin:desloppify"
+      ],
+      "command": "desloppify",
+      "args": [
+        "scan",
+        "--path",
+        ".",
+        "--profile",
+        "ci",
+        "--no-badge"
+      ],
+      "parse": "exit",
+      "weight": 1,
+      "blocking": false,
+      "enabled": true,
+      "timeoutMs": 600000,
+      "note": "must run before desloppify-score: the score is read from the state this leaves behind"
+    },
+    {
+      "id": "desloppify-score",
+      "title": "desloppify score",
+      "detect": [
+        "bin:desloppify"
+      ],
+      "command": "desloppify",
+      "args": [
+        "status",
+        "--json"
+      ],
+      "parse": "desloppify",
+      "weight": 2,
+      "blocking": true,
+      "enabled": true,
+      "timeoutMs": 120000,
+      "note": "desloppify measures on its own scale, so 76 is the lowest floor a config may set for it"
+    }
+  ],
+  "invariants": [],
+  "pipeline": {
+    "required": [
+      "planning"
+    ],
+    "planning": {
+      "evidence": [
+        ".agents/skills/egm-review/SKILL.md",
+        ".planning"
+      ],
+      "check": [
+        "node",
+        "scripts/check-planning.mjs"
+      ]
+    }
+  }
+}

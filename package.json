@@ -1,0 +1,23 @@
+{
+  "name": "specfence",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Formal state-machine verification and deterministic control-flow integrity for AI agent workflows.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "slop": "slopbuster check --no-adapters",
+    "check": "slopbuster check",
+    "pipeline": "slopbuster pipeline",
+    "planning": "node scripts/check-planning.mjs",
+    "model:check": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Safe.cfg",
+    "model:red": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Unsafe.cfg",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "everystate": "0.4.13",
+    "slopbuster": "0.2.0"
+  }
+}

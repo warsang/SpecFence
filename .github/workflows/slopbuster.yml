@@ -1,0 +1,75 @@
+name: specfence
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: specfence-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: slop gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: SlopBuster
+        run: npx slopbuster check
+
+  planning:
+    name: planning record
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Planning record satisfies its own contract
+        run: node scripts/check-planning.mjs
+
+  model:
+    name: spec model
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: NoExfilAfterUntrustedRead holds on the safe model
+        run: npm run model:check
+
+      - name: The unsafe model must still be rejected
+        run: |
+          if npm run model:red; then
+            echo "the unsafe model passed, so the harness no longer detects exfiltration"
+            exit 1
+          fi
