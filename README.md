@@ -15,7 +15,9 @@ claim, the evidence gathered so far, and the four open questions that matter mos
 ## What the design commits to
 
 1. The trust root is the **tool catalog**, not the plan. The planner may be prompt-injected, so taint
-   labels live in a catalog the planner cannot write.
+   labels live in a catalog the planner cannot write, built by one install command with no hand-written
+   configuration: curated packs matched on server identity, then name and parameter shape, and the
+   strictest label for anything unrecognised. No label is ever read from a tool's own description.
 2. The monitor holds the **capabilities**, not just the interception: the worker gets no credentials and
    no egress, and the watchdog is the only process holding keys.
 3. The artifact that is verified **is** the artifact that executes: a pure-Rust graph verifier checks the
