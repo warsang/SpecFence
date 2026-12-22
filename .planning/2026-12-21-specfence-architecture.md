@@ -23,10 +23,15 @@ and no network access. Five claims make that up, and each is falsifiable:
    credentials and no outbound network. It speaks to the watchdog over a loopback socket with a
    per-session token; the watchdog is the only process holding API keys. A middleware that observes tool
    calls but sits next to a worker that can make them itself is advisory, not control flow integrity.
-3. **The artifact that is verified is the artifact that executes.** The frozen transition table is the
-   single source of truth. A pure-Rust graph verifier checks those exact bytes at every session start.
-   The TLA+ specification is generated from the same table and checked in CI as a second opinion.
-   Agreement between the two is what catches a bug in either.
+3. **The artifact that is verified is the artifact that executes, and the check happens where the chart is
+   born.** Charts are compiled per session on live agent services, so no pipeline outside the service sees
+   most of them. The gate is therefore the pure-Rust graph verifier running in-process at session start
+   against the exact bytes of the frozen transition table, bounded by the state and depth caps. The model
+   checker is not a gate and lives in no CI: the same table is rendered to TLA+ and checked again in the
+   two places that cost a live session nothing — a shadow pass over a sampled fraction of sessions after
+   the decision has already been made, where a disagreement with the graph verifier raises an alarm and can
+   quarantine, and a differential run over a chart corpus whenever the compiler or verifier changes.
+   Agreement between the two is what catches a bug in either; the runtime never waits for it.
 4. **Failure is closed and sanitized.** An unknown tool, an unknown state, a malformed argument, an
    exhausted budget or an internal panic all resolve to a deny and one static error code from a closed
    enum. No worker output, stack trace or error text is ever fed back into the planner or the compiler.
@@ -102,26 +107,31 @@ flowchart TD
     L2 --> CL
     L3 --> CL
   end
-  U[trusted user prompt] --> P[planner]
-  CL --> KP[watchdog compiler, air-gapped]
-  P -- high-level plan --> KP
-  KP --> V{graph verifier, pure Rust}
-  V -- reject --> H[halt, static error code]
-  V -- accept --> F[(frozen transition table)]
+  subgraph session [every session start - in process - bounded by the caps]
+    U[trusted user prompt] --> P[planner]
+    P -- high-level plan --> KP[watchdog compiler, air-gapped]
+    CL --> KP
+    KP --> KH{catalog hash still matches?}
+    KH -- no --> DN[deny CATALOG_MISMATCH]
+    KH -- yes --> GV{graph verifier, pure Rust}
+    GV -- reject --> H[halt on a static error code]
+    GV -- accept --> F[(frozen transition table)]
+  end
   F --> M[deterministic monitor]
-  CL -. hash must match, or deny .-> M
-  F -. generated .-> TL[TLA+ spec]
-  TL --> X[everystate in CI, no JVM]
-  X -. disagrees with V .-> B[bug in one of them]
   W[worker, no credentials, no egress] -- loopback + session token --> M
   M -- holds the keys --> S[tools and outbound side effects]
+  F -. sampled copy, after the decision .-> SH[shadow pass: TLA+ model checker, pure Rust]
+  SH -. disagrees with the graph verifier .-> AL[critical alarm and quarantine]
 ```
 
-Three boundaries are load-bearing. **Install time is the only place the catalog is written**, so the
-runtime consumes a pinned file and never rebuilds one. **The trust boundary runs between `planner` and
-`watchdog compiler`**: the plan crosses it, the catalog does not come from the planner, and nothing the
-worker produces ever crosses back. **The monitor re-checks the catalog's hash at start-up**, so a tool
-whose schema changed after review is a denial rather than a silently updated label.
+Four things are load-bearing. **Install time is the only place the catalog is written**, so the runtime
+consumes a pinned file and never rebuilds one. **The trust boundary runs between `planner` and `watchdog
+compiler`**: the plan crosses it, the catalog does not come from the planner, and nothing the worker
+produces ever crosses back. **Every session compiles its own chart on the service that runs it**, so the
+gate has to run there too, in-process and bounded by the caps; nothing in the session path shells out to a
+model checker or waits on any pipeline. **The shadow pass reads a copy of the frozen table after the
+decision**, sampled rather than exhaustive, which is the only reason it can afford to be slow, and its
+disagreement is an alarm rather than a per-session delay.
 
 ## Ceiling and trigger
 
@@ -129,9 +139,14 @@ whose schema changed after review is a denial rather than a silently updated lab
   runtime. Ceiling: a user with a legitimate run longer than the cap cannot raise it without a rebuild.
   Trigger: the second real workflow that needs more than the compiled budget, at which point the caps
   move to a signed policy file rather than to user-editable config.
-- **Shortcut: TLA+ runs in CI only, not at session start.** Ceiling: a chart frozen at runtime is proven
-  by the graph verifier alone until the next CI pass. Trigger: the first time a frozen chart is produced
-  by a path CI does not exercise, such as a locally regenerated catalog.
+- **Shortcut: the model checker runs as a shadow pass, never as the gate.** Ceiling: the gate that admits a
+  session is the graph verifier alone, so a bug the verifier shares with its own TLA+ rendering is invisible
+  to a differential check and rests on the corpus instead. Trigger: the first shadow disagreement in
+  production, at which point the sampled fraction rises.
+- **Shortcut: the shadow pass samples live sessions rather than checking all of them.** Ceiling: a shape
+  that only occurs outside the sample is found late or not at all, and a rare chart may never be sampled.
+  Trigger: the first disagreement, or a deployment whose sensitivity justifies checking every session,
+  which is a compiled per-deployment setting rather than a per-plan option a planner could influence.
 - **Shortcut: the EGM protocol is vendored as the skill file and the synthesizer, not the full plugin.**
   Ceiling: a review run in the same context is not an independent review, and the vendored copy cannot
   claim otherwise. Trigger: the first review that reports a Blocker, at which point the full plugin from
@@ -172,4 +187,6 @@ Open questions this record exists to have shot down, in the order they matter:
 5. Does "one command, no labels written by hand" survive contact with a real MCP server, or does the
    restrictive default produce enough approval friction that the user switches the gate off, which is the
    failure this capability exists to avoid?
-6. Does generated TLA+ drift from the frozen table in any way the differential test would miss?
+6. Does the TLA+ rendering drift from the frozen table in a way both the shadow pass and the corpus run
+   would miss, and what fraction of live sessions must be sampled before a disagreement is likely to be
+   seen at all rather than after the fact?
