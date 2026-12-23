@@ -32,14 +32,17 @@ and no network access. Five claims make that up, and each is falsifiable:
    born.** Charts are compiled per session on live agent services, so no pipeline outside the service sees
    most of them. The gate is therefore the pure-Rust graph verifier running in-process at session start
    against the exact bytes of the frozen transition table, bounded by the state and depth caps. The model
-   checker is not a gate and lives in no CI: the same table is rendered to TLA+ and checked again in the
-   two places that cost a live session nothing — a shadow pass over a sampled fraction of sessions after
-   the decision has already been made, where a disagreement with the graph verifier raises an alarm and can
-   quarantine, and a differential run over a chart corpus whenever the compiler or verifier changes.
-   Agreement between the two is what catches a bug in either; the runtime never waits for it.
-4. **Failure is closed and sanitized.** An unknown tool, an unknown state, a malformed argument, an
-   exhausted budget or an internal panic all resolve to a deny and one static error code from a closed
-   enum. No worker output, stack trace or error text is ever fed back into the planner or the compiler.
+   checker is not a gate on a running session and is not in its path: the same table is rendered to TLA+
+   and checked again in the two places that cost a live session nothing — a shadow pass over a sampled
+   fraction of sessions after the decision has already been made, where a disagreement with the graph
+   verifier raises an alarm and can quarantine, and a differential run over a chart corpus whenever the
+   compiler or verifier changes.
+   Independent agreement between the two is what catches a bug neither of them shares. A bug they share is
+   invisible to the differential check and rests on the corpus instead; the runtime never waits for it.
+4. **Failure is closed and sanitized.** A tool the frozen table does not hold, a state with no enabled
+   action, a malformed argument, an exhausted budget or an internal panic all resolve to a deny and one
+   static error code from a closed enum. No worker output, stack trace or error text is ever fed back into
+   the planner or the compiler.
 5. **Zero configuration is a property of the design, not a promise in the documentation.** A user who
    brings a planner and two MCP servers gets a working envelope from one command, with no label written by
    hand and no policy file to author. That is only safe because the default for a tool nobody recognises
@@ -56,10 +59,10 @@ schema, and assigns a label by the first tier that answers:
 | --- | --- | --- | --- |
 | 1. curated pack | a label set shipped with SpecFence, matched on server identity plus tool name plus schema shape | `gmail.send` is a sink, `fs.read_text` is a source | yes, within what the pack states |
 | 2. structural | the tool's name and the shape of its parameters, never its prose | a `url` or `recipient` or `to` parameter, or a verb such as `send`, `post`, `delete`, `exec` | only as far as `source`-or-`sink` |
-| 3. unknown | nothing matched | a tool from a server SpecFence has never seen | no: it becomes both a source and a sink |
+| 3. unrecognised at install | nothing matched at install time | a tool from a server SpecFence has never seen | no: it becomes both a source and a sink |
 
 Three rules keep the guessing sound. **A pack matches on server identity**, so a tool calling itself
-`fs.read` from an unknown server does not inherit the filesystem pack's label. **The unknown default is
+`fs.read` from an unknown server does not inherit the filesystem pack's label. **The unrecognised default is
 the strictest label**, never `pure`, so a tool that is not understood cannot launder untrusted data or
 reach an outbound side effect without an approval node. **The result is pinned**, as a lock file holding
 each tool's identity, its assigned label, the tier that assigned it, and a hash of its schema.
@@ -86,12 +89,16 @@ What has actually been run, not what is intended.
 - **The safe envelope is accepted.** Against `SpecFence.Safe.cfg`, where `sink` is reachable only through
   the approval node, the checker reports `Model checking completed. No error has been found.`, exit 0,
   with the temporal property `TerminalReachable` also checked over the complete state space.
-- **Deadlock is detected without extra configuration.** A model whose only successor leads to a
-  state with no enabled action reports `Error: Deadlock reached.`, exit status 11.
+- **Deadlock is detected when the check is left on.** Run outside this repository with `CHECK_DEADLOCK`
+  enabled, a model whose only successor leads to a state with no enabled action reports
+  `Error: Deadlock reached.`, exit status 11. Neither committed config reproduces it: both set
+  `CHECK_DEADLOCK FALSE`, and the safe model terminates in a state with no enabled action, so this bullet
+  is `not run` from this tree until a third config lands with the check on.
 - **The checker needs no JVM.** `everystate` 0.4.13 is a pure-Rust binary; 10 consecutive runs of the
   model above took 1.10s total, roughly 110ms each including process start.
-- **The harness itself is proven.** `npm run model:red` must exit non-zero and the `spec model` job fails
-  if it does not, so a model that silently stopped detecting exfiltration cannot report green.
+- **The harness itself is proven.** The `spec model` job fails unless `npm run model:red` exits 12 and
+  names `NoExfilAfterUntrustedRead`, so a missing binary, a usage error or a deadlock can no longer pass
+  for a detected violation, and a model that stopped detecting exfiltration cannot report green.
 - **Not yet evidenced:** the Rust graph verifier, the monitor, the catalog bootstrap, the compiler, and the
   differential test between the verifier and the model. None of them exist yet. The EGM pass over this
   record has run; no EGM pass has been run on an implementation.
@@ -161,11 +168,11 @@ disagreement is an alarm rather than a per-session delay.
 - **Shortcut: approval is bound to a hash of the canonicalized call arguments with a single use and a
   short TTL.** Ceiling: a legitimate retry of an identical call needs a second approval. Trigger: the
   first workflow where re-approval blocks the operator, at which point approval covers a bounded batch.
-- **Shortcut: the catalog's tier-1 packs ship with SpecFence and are matched by name pattern.** Ceiling:
-  a real tool that no pack knows is labelled by tiers 2 and 3, which is safe but costs approval prompts,
-  and a pack can be wrong about a vendor that renamed a tool. Trigger: the first workflow where a user
-  writes more than two label overrides to get going, at which point that workflow's overrides become a
-  contributed pack.
+- **Shortcut: the catalog's tier-1 packs ship with SpecFence and match on server identity plus tool name
+  plus schema shape.** Ceiling: a real tool that no pack knows is labelled by tiers 2 and 3, which is safe
+  but costs approval prompts, and a pack can be wrong about a vendor that renamed a tool. Trigger: the
+  first workflow where a user writes more than two label overrides to get going, at which point that
+  workflow's overrides become a contributed pack.
 - **Shortcut: label derivation reads a tool's name and parameter schema, never its description.** Ceiling:
   a tool whose purpose is invisible in its name and shape is labelled restrictively and demands approval
   it may not need. Trigger: never for safety. The trigger for the ergonomics half is the same as above:
@@ -180,8 +187,21 @@ there is no interface to drive and no flow to record.
 
 The before-code half has run. The EGM pass over this record on 2026-12-23 is recorded in `.egm-reports/pr2/`
 and raised open Blockers, so under the review loop this record is not approved. Every reviewer ran in a fresh
-context with no drafting history, so the pass was independent. No code exists, so the after-code half of the
-loop has not started, and the diagram as built does not exist yet.
+context with no drafting history, so the pass was independent. No code exists for the product, so the
+after-code half of the loop has not started: only the gate scripts and the model are in the tree, and the
+diagram as built does not exist yet.
+
+### Decisions needed before the next pass
+
+Neither of these is answerable from the record, and everything in the catalog, shadow-pass and caps
+material is downstream of them.
+
+- **What is deployed, and what does the monitor do?** Is SpecFence a runtime the agent runs inside, or a
+  component an existing agent framework calls? What are the monitor's inputs, the state it keeps, and its
+  rule for arguments? The record specifies three catalog tiers in a table and the enforcing component in
+  one sentence.
+- **Who is the adversary?** Can it install or name a server, choose the plan, supply tool descriptions, or
+  talk to the worker? The answer decides whether the catalog is the trust root or decoration.
 
 Open questions this record exists to have shot down, in the order they matter:
 
