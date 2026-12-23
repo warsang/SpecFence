@@ -79,5 +79,6 @@ Thread and state safety: two static files, no shared mutable state, no async bou
 | The guard misses the class it covers | The scan matches `.sh`, `.bash`, `.zsh`, `.ksh` in any case and any file whose first line is a shell shebang. |
 | The guard false-fails on a dependency's script | `node_modules` is pruned at any depth, not only at the repository root. |
 
-Evidence: `node --test` reports 19 pass, 0 fail, including 11 cases for the new scan; `node scripts/check-shellcheck-waiver.mjs` passes on this tree and fails on a probe script; `node scripts/check-planning.mjs` exits 0.
-Not verified: the full `slopbuster check` run, because the adapters it needs are not installed in this environment. The waiver itself was measured separately, as recorded above.
+Evidence: `node --test` reports 19 pass, 0 fail, including 11 cases for the new scan; `node scripts/check-shellcheck-waiver.mjs` passes on this tree and fails on a probe script; `node scripts/check-planning.mjs` exits 0; `slopbuster check --no-adapters` reports 100.0 with 0 findings; and the `slop gate`, `planning record` and `spec model` jobs all pass on this branch.
+
+Follow-up: the first CI run after the fix failed on SB401, which counted the new test's import block and temp-tree fixture as six lines duplicated from `check-planning.test.mjs`, scoring 99.1 against a recorded 100.0. Fixed in `e050bc0` by extracting `scripts/checks-support.mjs` and calling it from the new test, leaving the existing test untouched.
