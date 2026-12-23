@@ -136,3 +136,23 @@ Proposed: fix — restate the evidence as what it is (an expressibility check of
 ## Counts
 
 7 Blockers, 25 Majors, 15 Minors. Four reviewers independently found the deadlock-evidence contradiction and four independently found the two-watchdog ambiguity; those are the two most-corroborated findings.
+
+## Resolution
+
+Closed in `eb66ebf`, each a case where the record contradicted itself or the tree rather than a design choice:
+
+| Finding | Fix |
+| --- | --- |
+| B6 deadlock evidence | The bullet now says how it was run, that both committed configs set `CHECK_DEADLOCK FALSE`, and that it is `not run` from this tree until a config exists that reproduces it. |
+| M2 "lives in no CI" | Claim 3 now says the checker is not a gate on a running session and not in its path, which matches the `spec model` job in Evidence. |
+| M3 agreement catches a bug in either | Qualified to independent agreement, with the shared-bug case named as resting on the corpus, which matches Ceiling and trigger. |
+| M24 red-model guard accepts any non-zero exit | The `spec model` job now requires exit 12 and the invariant name, so a missing binary, a usage error or a deadlock no longer passes for a detected violation. |
+| M1 "unknown" means two opposite things | Absent from the frozen table (denied) and unrecognised at install (strictest label) are now named differently, in claim 4 and in the tier table. |
+| M16 tier-1 "matched by name pattern" | Restated as server identity plus tool name plus schema shape, matching the tier table and the rule at L60. |
+| m5 Closing asserts no code exists | Qualified: no code exists for the product, and the tree holds the gate scripts and the model. |
+
+Recorded rather than answered, under `### Decisions needed before the next pass` in Closing: what is deployed and what the monitor does (A1), and who the adversary is (M11 upgraded). The stage 8 audit said the rest is downstream of those two.
+
+Still open and untouched: B1, B2, B3, B4, B5, B7, and the Majors and Minors that depend on them — roughly 25 items. They need decisions this reviewer cannot make: the label algebra, the tier-2 rule, the worker's egress primitive, the alternatives argument, and the scope of what the model proves against what claim 1 says. The record remains unapproved.
+
+Not verified: no run of `everystate`, which is not installed here. The rewritten `spec model` step was checked by parsing the workflow and by exercising its four branches against stub binaries; it has not yet run against the real checker.
