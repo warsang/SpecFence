@@ -1,10 +1,11 @@
 # SpecFence: architecture record
 
 - status: open, no code written
-- EGM: not run. This record has had no independent review. The protocol under `.agents/skills/egm-review/`
-  is the upstream skill text and one synthesizer, not a runnable plugin: every reviewer persona, the
-  execution instructions and the document standards are absent, and a review needs a context that can
-  spawn subagents, which the author's did not.
+- EGM: run 2026-12-23 with the full plugin (`google/elephant-goldfish-model` 0.2.0), stages 5 to 8, each
+  reviewer in a fresh context with no drafting history. Findings are in `.egm-reports/pr2/`:
+  `consolidated_review_report.md` for stages 5 to 7 and `intermediate_zoom_out_report.md` for the stage 8
+  audit that folded them. The vendored copy under `.agents/skills/egm-review/` is still the protocol text
+  and one synthesizer, not a runnable plugin, which is why the pass used the full plugin.
 - opened: 2026-12-21
 - scope: this record covers the architecture only. The Rust crates are not written.
 
@@ -92,7 +93,8 @@ What has actually been run, not what is intended.
 - **The harness itself is proven.** `npm run model:red` must exit non-zero and the `spec model` job fails
   if it does not, so a model that silently stopped detecting exfiltration cannot report green.
 - **Not yet evidenced:** the Rust graph verifier, the monitor, the catalog bootstrap, the compiler, and the
-  differential test between the verifier and the model. None of them exist yet. No EGM pass has been run.
+  differential test between the verifier and the model. None of them exist yet. The EGM pass over this
+  record has run; no EGM pass has been run on an implementation.
   In particular, the claim that the install step labels a real workflow with no hand-written configuration
   is untested, and it is the claim the whole plug-and-play property rests on.
 
@@ -154,7 +156,8 @@ disagreement is an alarm rather than a per-session delay.
 - **Shortcut: the EGM protocol is vendored as the skill file and the synthesizer, not the full plugin.**
   Ceiling: a review run in the same context is not an independent review, and the vendored copy cannot
   claim otherwise. Trigger: the first review that reports a Blocker, at which point the full plugin from
-  https://egm.dev/install is used so the finding is attributable to a separate context.
+  https://egm.dev/install is used so the finding is attributable to a separate context. Fired on
+  2026-12-23: that pass reported Blockers, so the full plugin was installed and run in separate contexts.
 - **Shortcut: approval is bound to a hash of the canonicalized call arguments with a single use and a
   short TTL.** Ceiling: a legitimate retry of an identical call needs a second approval. Trigger: the
   first workflow where re-approval blocks the operator, at which point approval covers a bounded batch.
@@ -175,8 +178,10 @@ there is no interface to drive and no flow to record.
 
 ## Closing
 
-Not yet run. No code exists, so the after-code half of the loop has not started, no EGM pass has been
-run on an implementation, and the diagram as built does not exist yet.
+The before-code half has run. The EGM pass over this record on 2026-12-23 is recorded in `.egm-reports/pr2/`
+and raised open Blockers, so under the review loop this record is not approved. Every reviewer ran in a fresh
+context with no drafting history, so the pass was independent. No code exists, so the after-code half of the
+loop has not started, and the diagram as built does not exist yet.
 
 Open questions this record exists to have shot down, in the order they matter:
 
