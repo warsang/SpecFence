@@ -4,6 +4,8 @@ Target: warsang/SpecFence #1, "Waive the shellcheck adapter on a tree with no sh
 Scope: the supplied diff, both changed files read at post-change content in `.worktrees/pr1`, plus `slopbuster.baseline.json`, `package.json` and the vendored SlopBuster skill.
 Protocol: `egm-lite` Section 4, standalone diff review. One fresh-context Goldfish reviewer; no checklist existed because no task was in progress.
 
+Status: all six findings were addressed in `565f261`. The resolutions and their evidence are at the end of this report.
+
 ## Orchestrator corrections and measurements
 
 This machine differs from the author's sandbox, which made both the reviewer's Blocker and the PR's own evidence testable. ShellCheck 0.11.0 **is** installed here (`/c/Users/Someone/scoop/apps/python/current/Scripts/shellcheck`), so the environment where the reported failure occurs could be reproduced.
@@ -65,3 +67,17 @@ Proposed disposition: fix — prune `-name node_modules` at any depth, or move t
 ## Rubric items that do not apply
 
 Thread and state safety: two static files, no shared mutable state, no async boundary. Quoting and exit-code behaviour are otherwise correct: `"$found"` is quoted, `-print -quit` yields the first match, and an unreadable path aborts under the runner's shell rather than passing silently. No `UNVERIFIED` or `ACK` tags in the diff; the contract failure is the unmarked assertion in finding 4.
+
+## Resolution in `565f261`
+
+| Finding | Fix |
+| --- | --- |
+| The recorded run cannot show the fix | The note attributes its numbers to a ShellCheck 0.11.0 run, and the A/B measurement above is in the PR body. The PR no longer rests an inference on an uninformative run. |
+| The guard cannot detect the regression it is named for | `scripts/check-shellcheck-waiver.mjs` asserts `gates.shellcheck.enabled` is still false, so removing or losing the key fails the step. |
+| The prescribed undo cannot work | The note and the guard's failure message both say the adapter's `args` must be fixed in the same change, because ShellCheck exits 2 on the literal glob even with a script present. |
+| An unverified mechanism recorded as measured fact | The note now says what was measured, with the version and the score, instead of a 19 ms observed-in-CI figure stated as the cause. |
+| The guard misses the class it covers | The scan matches `.sh`, `.bash`, `.zsh`, `.ksh` in any case and any file whose first line is a shell shebang. |
+| The guard false-fails on a dependency's script | `node_modules` is pruned at any depth, not only at the repository root. |
+
+Evidence: `node --test` reports 19 pass, 0 fail, including 11 cases for the new scan; `node scripts/check-shellcheck-waiver.mjs` passes on this tree and fails on a probe script; `node scripts/check-planning.mjs` exits 0.
+Not verified: the full `slopbuster check` run, because the adapters it needs are not installed in this environment. The waiver itself was measured separately, as recorded above.
