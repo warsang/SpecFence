@@ -30,12 +30,7 @@ jobs:
         run: npm ci
 
       - name: The shellcheck waiver still holds
-        run: |
-          found=$(find . -path ./node_modules -prune -o \( -name '*.sh' -o -name '*.bash' \) -print -quit)
-          if [ -n "$found" ]; then
-            echo "a shell script landed at $found, so re-enable the shellcheck adapter in slopbuster.config.json"
-            exit 1
-          fi
+        run: node scripts/check-shellcheck-waiver.mjs
 
       - name: SlopBuster
         run: npx slopbuster check
