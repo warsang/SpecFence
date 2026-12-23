@@ -1,32 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { tempTree, runScript, scriptPath, removeTree } from './checks-support.mjs';
 
-const CHECKER = join(dirname(fileURLToPath(import.meta.url)), 'check-shellcheck-waiver.mjs');
-
+const CHECKER = scriptPath('check-shellcheck-waiver.mjs');
 const WAIVED = JSON.stringify({ gates: { shellcheck: { enabled: false } } }, null, 2);
 
-function fixture(config = WAIVED, files = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'specfence-waiver-'));
-  if (config !== null) writeFileSync(join(root, 'slopbuster.config.json'), config);
-  for (const [path, contents] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), contents);
-  }
-  return root;
-}
-
-function run(config, files) {
-  const root = fixture(config, files);
+function run(config, files = {}) {
+  const tree = config === null ? { ...files } : { 'slopbuster.config.json': config, ...files };
+  const root = tempTree(tree, 'specfence-waiver-');
   try {
-    const result = spawnSync(process.execPath, [CHECKER, root], { encoding: 'utf8' });
-    return { code: result.status, output: `${result.stdout}${result.stderr}` };
+    return runScript(CHECKER, [root]);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTree(root);
   }
 }
 
@@ -87,7 +72,10 @@ test('a shell script inside any node_modules is ignored', () => {
 });
 
 test('a file whose shebang is not a shell passes', () => {
-  const { code, output } = run(WAIVED, { 'scripts/report': '#!/usr/bin/env python3\nprint(1)\n', 'notes.md': '#! not a shebang line\n' });
+  const { code, output } = run(WAIVED, {
+    'scripts/report': '#!/usr/bin/env python3\nprint(1)\n',
+    'notes.md': '#! not a shebang line\n',
+  });
   assert.equal(code, 0, output);
 });
 
