@@ -1,6 +1,10 @@
 # SpecFence: architecture record
 
 - status: open, no code written
+- EGM: not run. This record has had no independent review. The protocol under `.agents/skills/egm-review/`
+  is the upstream skill text and one synthesizer, not a runnable plugin: every reviewer persona, the
+  execution instructions and the document standards are absent, and a review needs a context that can
+  spawn subagents, which the author's did not.
 - opened: 2026-12-21
 - scope: this record covers the architecture only. The Rust crates are not written.
 
