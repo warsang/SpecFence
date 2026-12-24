@@ -45,7 +45,10 @@ Before the first line of code, in this order:
 
 1. `egm-review` on the design record's Claim and Evidence. It is the only step that catches "this is the
    wrong feature".
-2. `ponytail` on the plan that survived it, so every deferral names a ceiling and a trigger.
+2. `ponytail` on the plan that survived it, at `.agents/skills/ponytail/SKILL.md`, so every deferral names a
+   ceiling and a trigger in the form `.agents/skills/ponytail-debt/SKILL.md` defines. Its job is to cut the
+   change while it is still an intention: run on written code it reviews history, which EGM does better. Take
+   its verdict as binding on scope, including when the verdict is that an issue is too big and splits.
 3. The plan diagram, written to `## Diagram` and shown to the user, who validates it. Silence is not
    approval: no code until they answer, and a rejected diagram goes back to the EGM pass.
 
