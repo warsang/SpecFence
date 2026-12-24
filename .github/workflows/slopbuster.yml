@@ -109,8 +109,39 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: NoExfilAfterUntrustedRead holds on the safe model
-        run: npm run model:check
+      - name: NoExfilAfterUntrustedRead holds on the safe model, and it does not deadlock
+        run: |
+          set +e
+          output=$(npm run model:check 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "expected exit 0 on the safe model, got $status"
+            echo "$output"
+            exit 1
+          fi
+          if ! grep -q 'No error has been found' <<< "$output"; then
+            echo "the safe model exited 0 without reporting a completed exploration"
+            echo "$output"
+            exit 1
+          fi
+
+      - name: Deadlock detection is on, and it catches a specification that strands its worker
+        run: |
+          set +e
+          output=$(npm run model:deadlock 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -ne 11 ]; then
+            echo "expected exit 11 for the deadlock, got $status"
+            echo "$output"
+            exit 1
+          fi
+          if ! grep -q 'Error: Deadlock reached' <<< "$output"; then
+            echo "the trap model exited 11 without reporting a deadlock"
+            echo "$output"
+            exit 1
+          fi
 
       - name: The unsafe model must still be rejected
         run: |

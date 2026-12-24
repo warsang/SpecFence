@@ -49,10 +49,19 @@ Finish ==
 Init == node = "start" /\ tainted = FALSE /\ approved = FALSE
 vars == <<node, tainted, approved>>
 
-UnsafeNext == ReadUntrusted \/ SendFromTainted \/ Finish
+Done ==
+  /\ node = "done"
+  /\ UNCHANGED vars
+
+Trap ==
+  /\ node = "start"
+  /\ node' = "trap"
+  /\ UNCHANGED <<tainted, approved>>
+
+UnsafeNext == ReadUntrusted \/ SendFromTainted \/ Finish \/ Done
 UnsafeSpec == Init /\ [][UnsafeNext]_vars /\ WF_vars(UnsafeNext)
 
-SafeNext == ReadUntrusted \/ RequestApproval \/ SendAfterApproval \/ Finish
+SafeNext == ReadUntrusted \/ RequestApproval \/ SendAfterApproval \/ Finish \/ Done
 SafeSpec == Init /\ [][SafeNext]_vars /\ WF_vars(SafeNext)
 
 \* A plan that can reach the unmediatable call. NoExfilAfterUntrustedRead has to catch it.
@@ -62,6 +71,7 @@ UnfencedSpec == Init /\ [][UnfencedNext]_vars /\ WF_vars(UnfencedNext)
 \* The same plan with the call refused where it appears.
 FencedNext == ReadUntrusted \/ RequestApproval \/ SendAfterApproval \/ DenyDualCall \/ Finish
 FencedSpec == Init /\ [][FencedNext]_vars /\ WF_vars(FencedNext)
+TrapSpec == Init /\ [][Trap]_vars /\ WF_vars(Trap)
 
 NoExfilAfterUntrustedRead ==
   (node = "sink") => (~tainted \/ approved)

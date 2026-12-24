@@ -19,6 +19,7 @@
     "model:red": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Unsafe.cfg",
     "model:dual": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Dual.cfg",
     "model:fenced": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Fenced.cfg",
+    "model:deadlock": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Deadlock.cfg",
     "test": "node --test"
   },
   "devDependencies": {
