@@ -58,17 +58,21 @@ jobs:
 
       - name: The dependency tree reaches no network
         run: |
-          deps=$(cargo metadata --format-version 1 --locked \
-            | tr ',' '\n' | grep -oE '"name":"[A-Za-z0-9_-]+"' \
-            | sed 's/"name":"//; s/"//' | sort -u)
+          set -euo pipefail
+          cargo metadata --format-version 1 --locked \
+            | python3 -c 'import json,sys; print("\n".join(sorted({p["name"] for p in json.load(sys.stdin)["packages"]})))' > /tmp/deps.txt
+          if [ ! -s /tmp/deps.txt ]; then
+            echo "could not read the dependency tree, so this check cannot report a pass"
+            exit 1
+          fi
           banned="tokio hyper reqwest ureq isahc curl socket2 mio h2 quinn async-std smol trust-dns-resolver"
           for crate in $banned; do
-            if echo "$deps" | grep -qx "$crate"; then
+            if grep -qx "$crate" /tmp/deps.txt; then
               echo "the dependency tree links $crate, so no module can claim to be air-gapped"
               exit 1
             fi
           done
-          echo "no networking crate in the dependency tree"
+          echo "no networking crate in the resolved dependency tree"
 
   planning:
     name: planning record
