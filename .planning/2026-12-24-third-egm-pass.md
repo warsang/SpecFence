@@ -36,8 +36,9 @@ npx slopbuster check              100.0 / 100, floor 90, baseline 100.0, Verdict
 
 What is not evidenced:
 
-- **The new CI steps have not run.** They were exercised by running the three configurations directly; the pull
-  request's own `spec model` job is their first execution under the workflow.
+- **The new CI steps ran on this pull request and passed.** Run
+  [51560402337](https://github.com/warsang/SpecFence/actions/runs/51560402337): `planning record` 5s, `slop gate` 7s,
+  `spec model` 10s, all green, which is the first execution of the deadlock step under the workflow.
 - **`everystate` resolves operators in declaration order**, unlike TLA+ as a language: `Done` written before `vars`
   failed with `Unknown operator: 'vars'`, exit 150, on every configuration. The definition order in the module now
   carries that constraint, because the repository forbids the comment that would otherwise record it.

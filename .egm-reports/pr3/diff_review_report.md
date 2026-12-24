@@ -110,5 +110,6 @@ npx slopbuster check               100.0 / 100, floor 90, Verdict PASS
 npm run model:check / model:red / model:deadlock    0 / 12 / 11
 ```
 
-The `spec model` job has still not run on a workflow; its first execution is this pull request's own CI, and if the
-job disagrees with this review the job is right.
+The `spec model` job has now run on the workflow and passed, with the new deadlock step in it: run
+[51560402337](https://github.com/warsang/SpecFence/actions/runs/51560402337), all three jobs green. `X4` is closed by
+that run rather than by this review.
