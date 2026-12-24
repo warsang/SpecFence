@@ -1,0 +1,15 @@
+[package]
+name = "specfence"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100"
+publish = false
+description = "Formal state-machine verification and deterministic control-flow integrity for AI agent workflows."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+sha2 = "0.10"
+
+[lints.rust]
+unsafe_code = "forbid"

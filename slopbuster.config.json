@@ -4,6 +4,7 @@
   "tolerance": 0.05,
   "requiredChecks": [
     "slop gate",
+    "rust",
     "planning record",
     "spec model"
   ],
