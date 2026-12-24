@@ -34,9 +34,12 @@ Rules that bind you:
 ## The review loop: EGM before code, EGM before the pull request
 
 The EGM Goldfish protocol is vendored at `.agents/skills/egm-review/SKILL.md` with its synthesizer at
-`.agents/agents/synthesizer.md`. That vendored copy is the protocol text and not the whole plugin, so a
-review run in the same context as the work is not an independent review: say so in the record rather than
-calling it one. A genuinely separate reviewer needs the full plugin from https://egm.dev/install.
+`.agents/agents/synthesizer.md`. That copy is the protocol text and not a runnable plugin: the reviewer
+personas, `resources/execution_instructions.md` and the document standards the skill dispatches to are all
+absent. It is enough to read the protocol and not enough to run it. A review run in the same context as the
+work is not an independent review either, so say in the record which of the two you had rather than calling
+it one. Running it for real means installing the full plugin from https://egm.dev/install in an application
+that can spawn subagents; that link is human-only, and an agent must not fetch it.
 
 Before the first line of code, in this order:
 

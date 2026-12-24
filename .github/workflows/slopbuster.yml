@@ -72,7 +72,17 @@ jobs:
 
       - name: The unsafe model must still be rejected
         run: |
-          if npm run model:red; then
-            echo "the unsafe model passed, so the harness no longer detects exfiltration"
+          set +e
+          output=$(npm run model:red 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -ne 12 ]; then
+            echo "expected exit 12 for the invariant violation, got $status"
+            echo "$output"
+            exit 1
+          fi
+          if ! grep -q 'NoExfilAfterUntrustedRead' <<< "$output"; then
+            echo "the unsafe model exited 12 without naming the invariant"
+            echo "$output"
             exit 1
           fi
