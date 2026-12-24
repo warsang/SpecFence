@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+mod canonical;
 pub mod spec;
 
 /// Lowercase hex, the one place bytes become a name. Every digest in this crate goes through here, so a

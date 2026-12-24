@@ -1,3 +1,4 @@
+use crate::canonical::push_str;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -127,6 +128,10 @@ impl ToolLabels {
             Verdict::Admit
         }
     }
+
+    fn tag(self) -> u8 {
+        u8::from(self.reads_untrusted) | (u8::from(self.carries_data_out) << 1)
+    }
 }
 
 /// What the catalogue tells a compiler about one labelled call.
@@ -209,6 +214,18 @@ pub struct ToolKey {
 impl fmt::Display for ToolKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}@{}", self.tool, self.artifact_digest)
+    }
+}
+
+impl Provenance {
+    /// The tier as one byte, in the order the canonical encoding writes it. The pack and version a
+    /// curated label carries are written after the tag, because two packs that assign the same two bits
+    /// are still a different decision and a pin that cannot tell them apart is not a pin.
+    pub(crate) fn tag(&self) -> u8 {
+        match self {
+            Provenance::Curated { .. } => 0,
+            Provenance::Assumed => 1,
+        }
     }
 }
 
@@ -424,4 +441,145 @@ pub fn label(descriptor: &ToolDescriptor, packs: &Packs) -> LabelledTool {
             provenance: Provenance::Assumed,
         },
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockEntry {
+    pub artifact_digest: ArtifactDigest,
+    pub tool: String,
+    pub labels: ToolLabels,
+    pub provenance: Provenance,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lock {
+    pub version: u8,
+    pub entries: Vec<LockEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockError {
+    UnknownTool {
+        artifact_digest: ArtifactDigest,
+        tool: String,
+    },
+    MissingTool {
+        artifact_digest: ArtifactDigest,
+        tool: String,
+    },
+    /// A pinned field is too long to carry the length prefix the canonical encoding writes, so the pin
+    /// has no name rather than a truncated one.
+    Unencodable {
+        limit: usize,
+        actual: usize,
+    },
+}
+
+impl LockError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            LockError::Unencodable { .. } => "CATALOG_PIN_UNENCODABLE",
+            _ => "CATALOG_MISMATCH",
+        }
+    }
+}
+
+impl std::fmt::Display for LockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LockError::UnknownTool {
+                artifact_digest,
+                tool,
+            } => write!(f, "tool {tool} from {artifact_digest} is not in the lock"),
+            LockError::MissingTool {
+                artifact_digest,
+                tool,
+            } => write!(f, "locked tool {tool} from {artifact_digest} has gone"),
+            LockError::Unencodable { limit, actual } => write!(
+                f,
+                "a pinned field carries {actual} bytes and the canonical encoding carries at most {limit}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LockError {}
+
+pub fn lock(tools: &[LabelledTool]) -> Lock {
+    let mut entries: Vec<LockEntry> = tools
+        .iter()
+        .map(|tool| LockEntry {
+            artifact_digest: tool.descriptor.artifact_digest.clone(),
+            tool: tool.descriptor.tool.clone(),
+            labels: tool.labels,
+            provenance: tool.provenance.clone(),
+        })
+        .collect();
+    entries.sort_by(|a, b| (&a.artifact_digest, &a.tool).cmp(&(&b.artifact_digest, &b.tool)));
+    entries.dedup_by(|a, b| a.artifact_digest == b.artifact_digest && a.tool == b.tool);
+    Lock {
+        version: 1,
+        entries,
+    }
+}
+
+impl Lock {
+    /// The bytes the pin's name is taken over: the version, every entry sorted by its key, and every
+    /// field length-prefixed, with the pack a curated label came from written next to the bit that says
+    /// it was curated.
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>, LockError> {
+        let mut out = Vec::new();
+        out.push(self.version);
+        out.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
+        for entry in &self.entries {
+            push_str(&mut out, entry.artifact_digest.as_hex()).map_err(unencodable)?;
+            push_str(&mut out, &entry.tool).map_err(unencodable)?;
+            out.push(entry.labels.tag());
+            out.push(entry.provenance.tag());
+            if let Provenance::Curated { pack, version } = &entry.provenance {
+                push_str(&mut out, pack).map_err(unencodable)?;
+                push_str(&mut out, version).map_err(unencodable)?;
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn hash(&self) -> Result<String, LockError> {
+        Ok(crate::hex(&Sha256::digest(self.canonical_bytes()?)))
+    }
+}
+
+fn unencodable(overflow: crate::canonical::LengthOverflow) -> LockError {
+    LockError::Unencodable {
+        limit: overflow.limit,
+        actual: overflow.actual,
+    }
+}
+
+pub fn verify(lock: &Lock, observed: &[ToolDescriptor]) -> Result<(), LockError> {
+    for descriptor in observed {
+        let known = lock.entries.iter().any(|entry| {
+            entry.artifact_digest == descriptor.artifact_digest && entry.tool == descriptor.tool
+        });
+        if !known {
+            return Err(LockError::UnknownTool {
+                artifact_digest: descriptor.artifact_digest.clone(),
+                tool: descriptor.tool.clone(),
+            });
+        }
+    }
+    for entry in &lock.entries {
+        let present = observed.iter().any(|descriptor| {
+            descriptor.artifact_digest == entry.artifact_digest && descriptor.tool == entry.tool
+        });
+        if !present {
+            return Err(LockError::MissingTool {
+                artifact_digest: entry.artifact_digest.clone(),
+                tool: entry.tool.clone(),
+            });
+        }
+    }
+    Ok(())
 }

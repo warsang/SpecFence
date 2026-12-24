@@ -1,57 +1,14 @@
 use specfence::catalog::{
-    label, ArtifactDigest, CatalogError, LabelledTool, Pack, PackEntry, Packs, Provenance, Tier,
-    ToolDescriptor, ToolLabels, Verdict,
+    label, ArtifactDigest, CatalogError, LabelledTool, Pack, Packs, Provenance, Tier, ToolLabels,
+    Verdict,
 };
 
-const ARTIFACT_FS: &[u8] = b"filesystem-server 1.0.0, tools: fs.read, fs.write, fs.exec";
-const ARTIFACT_NOTES: &[u8] = b"notes-server 1.0.1, tools: notes.lookup";
+mod support;
 
-fn digest_of(bytes: &[u8]) -> ArtifactDigest {
-    ArtifactDigest::of_bytes(bytes)
-}
-
-fn entry(
-    artifact: &[u8],
-    tool: &str,
-    reads_untrusted: bool,
-    carries_data_out: bool,
-) -> PackEntry {
-    PackEntry {
-        artifact_digest: digest_of(artifact),
-        tool: tool.to_string(),
-        labels: ToolLabels {
-            reads_untrusted,
-            carries_data_out,
-        },
-    }
-}
-
-fn pack(id: &str, version: &str, entries: Vec<PackEntry>) -> Pack {
-    Pack {
-        id: id.to_string(),
-        version: version.to_string(),
-        entries,
-    }
-}
-
-fn descriptor(artifact: &[u8], tool: &str) -> ToolDescriptor {
-    ToolDescriptor::of_artifact(artifact, tool)
-}
-
-fn filesystem_pack() -> Pack {
-    pack(
-        "filesystem",
-        "1.0.0",
-        vec![
-            entry(ARTIFACT_FS, "fs.read", false, false),
-            entry(ARTIFACT_FS, "fs.write", false, true),
-        ],
-    )
-}
-
-fn packs_of(packs: &[Pack]) -> Packs {
-    Packs::try_from_packs(packs).expect("a pack set with distinct keys is well formed")
-}
+use support::{
+    descriptor, digest_of, entry, filesystem_pack, pack, packs, packs_of, ARTIFACT_FS,
+    ARTIFACT_NOTES, PACK_ID, PACK_VERSION, TOOL_NOTES, TOOL_READ, TOOL_WRITE,
+};
 
 fn assert_restrictive(labelled: &LabelledTool) {
     assert_eq!(labelled.labels, ToolLabels::RESTRICTIVE);
@@ -62,7 +19,7 @@ fn assert_restrictive(labelled: &LabelledTool) {
 
 #[test]
 fn nothing_outside_a_pack_earns_a_label() {
-    let packs = packs_of(&[filesystem_pack()]);
+    let packs = packs();
     let unknown_artifact = descriptor(b"an artifact no pack has seen", "notes.lookup");
     let exfiltration_shaped_name = descriptor(b"an artifact no pack has seen", "read_file");
     let known_artifact_unknown_tool = descriptor(ARTIFACT_FS, "fs.exec");
@@ -79,7 +36,7 @@ fn nothing_outside_a_pack_earns_a_label() {
         ),
         (
             "an empty pack set",
-            label(&descriptor(ARTIFACT_FS, "fs.read"), &Packs::default()),
+            label(&descriptor(ARTIFACT_FS, TOOL_READ), &Packs::default()),
         ),
     ] {
         assert_restrictive(&labelled);
@@ -93,15 +50,15 @@ fn nothing_outside_a_pack_earns_a_label() {
 
 #[test]
 fn a_tool_squatting_on_a_curated_name_does_not_inherit_the_pack() {
-    let packs = packs_of(&[filesystem_pack()]);
+    let packs = packs();
     let squat = label(&descriptor(b"a different build of the filesystem server", "fs.read"), &packs);
     assert_restrictive(&squat);
 }
 
 #[test]
 fn a_curated_pack_may_clear_both_bits() {
-    let packs = packs_of(&[filesystem_pack()]);
-    let labelled = label(&descriptor(ARTIFACT_FS, "fs.read"), &packs);
+    let packs = packs();
+    let labelled = label(&descriptor(ARTIFACT_FS, TOOL_READ), &packs);
     assert!(!labelled.labels.reads_untrusted);
     assert!(!labelled.labels.carries_data_out);
     assert_eq!(labelled.verdict(), Verdict::Admit);
@@ -109,16 +66,16 @@ fn a_curated_pack_may_clear_both_bits() {
     assert_eq!(
         labelled.provenance,
         Provenance::Curated {
-            pack: "filesystem".to_string(),
-            version: "1.0.0".to_string(),
+            pack: PACK_ID.to_string(),
+            version: PACK_VERSION.to_string(),
         }
     );
 }
 
 #[test]
 fn a_pack_may_clear_one_bit_and_keep_the_other() {
-    let packs = packs_of(&[filesystem_pack()]);
-    let labelled = label(&descriptor(ARTIFACT_FS, "fs.write"), &packs);
+    let packs = packs();
+    let labelled = label(&descriptor(ARTIFACT_FS, TOOL_WRITE), &packs);
     assert!(!labelled.labels.reads_untrusted);
     assert!(labelled.labels.carries_data_out);
     assert_eq!(
@@ -164,12 +121,12 @@ fn conflicting_pack_order_errors() -> (CatalogError, CatalogError) {
     let permissive = pack(
         "permissive",
         "1.0.0",
-        vec![entry(ARTIFACT_FS, "fs.write", false, false)],
+        vec![entry(ARTIFACT_FS, TOOL_WRITE, false, false)],
     );
     let strict = pack(
         "strict",
         "2.0.0",
-        vec![entry(ARTIFACT_FS, "fs.write", true, true)],
+        vec![entry(ARTIFACT_FS, TOOL_WRITE, true, true)],
     );
     let forward = Packs::try_from_packs(&[permissive.clone(), strict.clone()]).unwrap_err();
     let reversed = Packs::try_from_packs(&[strict, permissive]).unwrap_err();
@@ -191,12 +148,12 @@ fn the_same_labels_from_two_packs_are_still_a_duplicate_key() {
     let first = pack(
         "first",
         "1.0.0",
-        vec![entry(ARTIFACT_FS, "fs.read", false, false)],
+        vec![entry(ARTIFACT_FS, TOOL_READ, false, false)],
     );
     let second = pack(
         "second",
         "1.0.0",
-        vec![entry(ARTIFACT_FS, "fs.read", false, false)],
+        vec![entry(ARTIFACT_FS, TOOL_READ, false, false)],
     );
     let forward = Packs::try_from_packs(&[first.clone(), second.clone()]).unwrap_err();
     let reversed = Packs::try_from_packs(&[second, first]).unwrap_err();
@@ -213,15 +170,15 @@ fn a_well_formed_pack_set_resolves_identically_under_every_order() {
         "notes",
         "1.0.1",
         vec![
-            entry(ARTIFACT_NOTES, "notes.lookup", true, false),
+            entry(ARTIFACT_NOTES, TOOL_NOTES, true, false),
             entry(ARTIFACT_NOTES, "notes.post", false, true),
         ],
     );
     let filesystem = filesystem_pack();
     let descriptors = [
-        descriptor(ARTIFACT_FS, "fs.read"),
-        descriptor(ARTIFACT_FS, "fs.write"),
-        descriptor(ARTIFACT_NOTES, "notes.lookup"),
+        descriptor(ARTIFACT_FS, TOOL_READ),
+        descriptor(ARTIFACT_FS, TOOL_WRITE),
+        descriptor(ARTIFACT_NOTES, TOOL_NOTES),
         descriptor(ARTIFACT_NOTES, "notes.post"),
         descriptor(ARTIFACT_FS, "fs.exec"),
     ];
@@ -341,8 +298,8 @@ fn labels_reject_a_third_field() {
 
 #[test]
 fn a_pack_without_an_id_or_a_version_is_rejected() {
-    let nameless = pack("", "1.0.0", vec![entry(ARTIFACT_FS, "fs.read", false, false)]);
-    let unversioned = pack("filesystem", "  ", vec![entry(ARTIFACT_FS, "fs.read", false, false)]);
+    let nameless = pack("", "1.0.0", vec![entry(ARTIFACT_FS, TOOL_READ, false, false)]);
+    let unversioned = pack("filesystem", "  ", vec![entry(ARTIFACT_FS, TOOL_READ, false, false)]);
     for (why, subject) in [("no id", nameless), ("no version", unversioned)] {
         let error = Packs::try_from_packs(&[subject]).unwrap_err();
         assert_eq!(error.code(), CatalogError::UNIDENTIFIED_PACK, "{why}");
@@ -358,14 +315,14 @@ fn an_entry_without_a_tool_name_is_rejected() {
 
 #[test]
 fn the_tier_and_the_pack_serialise_into_a_pin() {
-    let packs = packs_of(&[filesystem_pack()]);
-    let curated = label(&descriptor(ARTIFACT_FS, "fs.read"), &packs);
+    let packs = packs();
+    let curated = label(&descriptor(ARTIFACT_FS, TOOL_READ), &packs);
     assert_eq!(
         serde_json::to_string(&curated.provenance).expect("provenance serialises"),
         r#"{"curated":{"pack":"filesystem","version":"1.0.0"}}"#
     );
 
-    let assumed = label(&descriptor(ARTIFACT_NOTES, "notes.lookup"), &packs);
+    let assumed = label(&descriptor(ARTIFACT_NOTES, TOOL_NOTES), &packs);
     assert_eq!(
         serde_json::to_string(&assumed.provenance).expect("provenance serialises"),
         r#""assumed""#
@@ -375,7 +332,7 @@ fn the_tier_and_the_pack_serialise_into_a_pin() {
 
 #[test]
 fn a_descriptor_built_from_bytes_carries_the_digest_of_those_bytes() {
-    let computed = descriptor(ARTIFACT_FS, "fs.read");
+    let computed = descriptor(ARTIFACT_FS, TOOL_READ);
     assert_eq!(
         computed.artifact_digest,
         ArtifactDigest::parse(&digest_of(ARTIFACT_FS).to_string()).expect("canonical hex parses")
@@ -389,7 +346,7 @@ fn a_descriptor_built_from_bytes_carries_the_digest_of_those_bytes() {
         "one flipped byte must produce a different digest, or the digest is not of the bytes"
     );
 
-    let packs = packs_of(&[filesystem_pack()]);
+    let packs = packs();
     assert_eq!(
         label(&computed, &packs).provenance.tier(),
         Tier::Curated,
