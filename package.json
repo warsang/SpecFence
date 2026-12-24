@@ -12,6 +12,7 @@
     "check": "slopbuster check",
     "pipeline": "slopbuster pipeline",
     "planning": "node scripts/check-planning.mjs",
+    "waiver": "node scripts/check-shellcheck-waiver.mjs",
     "model:check": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Safe.cfg",
     "model:red": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Unsafe.cfg",
     "test": "node --test"
