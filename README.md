@@ -7,12 +7,13 @@ network.
 ## Status
 
 **One slice is implemented.** `src/spec.rs` holds the transition table (#7): strict JSON with unknown
-fields rejected at every level, identifiers restricted to a non-empty `[a-z0-9_]`, and duplicate state
-ids, undeclared states, repeated rows and ambiguous successors all refused. A table hash is taken over a
-domain-separated canonical encoding, and only a validated table has one. There is no compiler, verifier,
-monitor or catalog yet, so nothing here runs a session. The architecture is under review, not settled:
-read [`2026-12-21-specfence-architecture.md`](.planning/2026-12-21-specfence-architecture.md) for the
-claim, the evidence gathered so far, and the open questions that matter most, and
+fields rejected at every level, identifiers drawn from `[a-z0-9_.-]` with no leading or trailing separator,
+and duplicate state ids, undeclared states, repeated rows and ambiguous successors all refused. A table hash
+is taken over a domain-separated canonical encoding, and only a validated table has one. There is no
+compiler, verifier, monitor or catalog yet, so nothing here runs a session. The architecture is under
+review, not settled: read
+[`2026-12-21-specfence-architecture.md`](.planning/2026-12-21-specfence-architecture.md) for the claim, the
+evidence gathered so far, and the open questions that matter most, and
 [`2026-12-25-spec-table.md`](.planning/2026-12-25-spec-table.md) for what this slice covers and what it
 deliberately does not.
 
@@ -23,7 +24,8 @@ deliberately does not.
    configuration: curated packs matched on server identity, then name and parameter shape, and the
    strictest label for anything unrecognised. No label is ever read from a tool's own description.
 2. The monitor holds the **capabilities**, not just the interception: the worker gets no credentials and
-   no egress, and the watchdog is the only process holding keys.
+   no egress, and the monitor is the only process holding keys. The compiler that builds the table is the
+   other half of that split and has neither keys nor network.
 3. The artifact that is verified **is** the artifact that executes: charts are compiled per session on live
    services, so a pure-Rust graph verifier checks the frozen transition table in-process at every session
    start. The TLA+ rendering is a shadow pass over sampled sessions plus a differential corpus, never a
@@ -41,8 +43,11 @@ npm test             # every Node gate, and a proof that each one fails when it 
 npm run planning     # the planning record's own contract
 npm run msrv         # the declared MSRV is the toolchain CI installs
 npm run dependencies # the resolved dependency tree is the reviewed allowlist
-npm run model:check  # NoExfilAfterUntrustedRead must hold on the safe model
+npm run model:check  # NoExfilAfterUntrustedRead must hold on the safe model, which must not deadlock
 npm run model:red    # the unsafe model must still be rejected; these checks fail if it is not
+npm run model:dual   # a call that both reads and carries out must be caught
+npm run model:fenced # the same plan with the call refused must pass
+npm run model:deadlock  # a specification that strands its worker must be reported, exit 11
 cargo test           # the table schema, its rejections, and the pinned table hash
 cargo clippy --all-targets -- -D warnings
 ```
@@ -68,7 +73,7 @@ protocol text, not the full plugin, and the record says which it got.
 | --- | --- |
 | `.agents/` | vendored review protocols read by agents |
 | `.planning/` | the design records, checked by `scripts/check-planning.mjs` |
-| `spec/model/` | the TLA+ model and its two configurations |
+| `spec/model/` | the TLA+ model and its five configurations: safe, unsafe, dual, fenced and the deadlock trap |
 | `src/` | the crate; `spec` is the transition table, its validation and its hash |
 | `tests/` | the crate's integration tests, including the pinned table hash |
 | `scripts/` | the planning, waiver, MSRV and dependency checks, each with its tests |

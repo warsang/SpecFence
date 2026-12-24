@@ -9,6 +9,10 @@
   `consolidated_review_report.md` for stages 5 to 7 and `intermediate_zoom_out_report.md` for the stage 8
   audit that folded them. The vendored copy under `.agents/skills/egm-review/` is still the protocol text
   and one synthesizer, not a runnable plugin, which is why the pass used the full plugin.
+- EGM, third pass: run 2026-12-24 in one context by an agent that did not write this record, with the stage 5
+  to 8 lenses and no reviewer personas, no plugin and no subagent tool. That is a single review, not a Goldfish
+  review, and it says so. Findings are in `.egm-reports/pr3/consolidated_review_report.md`, and the scope pass
+  that follows it in `.egm-reports/pr3/ponytail_scope.md`.
 - opened: 2026-12-21
 - scope: this record covers the architecture. The `spec` module exists (#7/#8) and is described by
   `.planning/2026-12-25-spec-table.md`; everything else written here, from the catalog and the compiler to
@@ -17,8 +21,10 @@
 ## Claim
 
 SpecFence confines an AI agent worker to an execution envelope that is compiled once from a plan,
-verified before the worker starts, and then enforced by a deterministic monitor that contains no model
-and no network access. Five claims make that up, and each is falsifiable:
+verified before the worker starts, and then enforced by a deterministic monitor. Two components do that and
+they have opposite properties: the **compiler** turns the plan into the table, holds no credentials and reaches
+no network, while the **monitor** holds the tool credentials and is the only egress the worker has. Five claims
+make that up, and each is falsifiable:
 
 1. **The trust root is the tool catalog, not the plan, and the catalog builds itself on install.** The
    planner may be prompt-injected, so the plan is untrusted input to the compiler. Taint labels
@@ -30,18 +36,26 @@ and no network access. Five claims make that up, and each is falsifiable:
    its server identity, name and parameter schema; its description is recorded for display and never
    parsed for a label. That is what stops a poisoned tool description from promoting itself to `pure`.
 2. **The monitor holds the capabilities, not just the interception.** The worker process receives no tool
-   credentials and no outbound network. It speaks to the watchdog over a loopback socket with a
-   per-session token; the watchdog is the only process holding API keys. A middleware that observes tool
-   calls but sits next to a worker that can make them itself is advisory, not control flow integrity.
+   credentials and no outbound network, and the primitives that make that true are named rather than implied:
+   the worker runs in its own network namespace whose only interface is loopback, it reaches the monitor over
+   a **unix domain socket with no TCP listener anywhere in the session**, and a seccomp filter denies
+   `socket(2)` for `AF_INET` and `AF_INET6`, so a worker that ignores its brief and tries to dial out fails at
+   the syscall rather than at a proxy. The monitor is the only process holding API keys and the only one that
+   reaches a tool. A middleware that observes tool calls but sits next to a worker that can make them itself
+   is advisory, not control flow integrity. This replaces the earlier "loopback socket", which was the same
+   claim in a form that could not be true: loopback is a network.
 3. **The artifact that is verified is the artifact that executes, and the check happens where the chart is
-   born.** Charts are compiled per session on live agent services, so no pipeline outside the service sees
-   most of them. The gate is therefore the pure-Rust graph verifier running in-process at session start
-   against the exact bytes of the frozen transition table, bounded by the state and depth caps. The model
-   checker is not a gate on a running session and is not in its path: the same table is rendered to TLA+
-   and checked again in the two places that cost a live session nothing — a shadow pass over a sampled
-   fraction of sessions after the decision has already been made, where a disagreement with the graph
-   verifier raises an alarm and can quarantine, and a differential run over a chart corpus whenever the
-   compiler or verifier changes.
+   born.** A chart is one compiled envelope: the frozen transition table plus the entry state, the terminal set
+   and the per-state budgets, which is the unit the verifier reads and the monitor executes. Charts are
+   compiled per session on live agent services, so no pipeline outside the service sees most of them. The
+   gate is therefore the pure-Rust graph verifier running in-process at session start against the exact bytes
+   of the frozen transition table, bounded by the state and depth caps. The model checker is not a gate on a
+   running session and is not in its path: the same table is rendered to TLA+ and checked again in the two
+   places that cost a live session nothing — a shadow pass over sessions after the decision has already been
+   made, where a disagreement with the graph verifier raises an alarm and can quarantine, and a differential
+   run over a chart corpus whenever the compiler or verifier changes. **Strict mode is the default**: every
+   session is re-checked synchronously unless a deployment opts out into sampling, because a shape that only
+   occurs outside the sample is found late or never.
    Independent agreement between the two is what catches a bug neither of them shares. A bug they share is
    invisible to the differential check and rests on the corpus instead; the runtime never waits for it.
 4. **Failure is closed and sanitized.** A tool the frozen table does not hold, a state with no enabled
@@ -53,6 +67,36 @@ and no network access. Five claims make that up, and each is falsifiable:
    hand and no policy file to author. That is only safe because the default for a tool nobody recognises
    is the strictest label available, so a heuristic mistake costs an approval prompt rather than
    permitting an exfiltration. The bias of every guessing tier is restrictive, never permissive.
+
+### Revision under way: claim 4's no-return rule was rejected
+
+The user answered the four diagram decisions on 2026-12-24. Decision 4 — "nothing flows back: no worker output,
+stack trace or raw error reaches the planner or the compiler" — was rejected and sent back to a design revision
+rather than straight to a redraw, on the ground that an agent loop has to branch on what a tool returned. Claim 4
+therefore stands as written only for the half that is not in dispute: a failure, a panic, a malformed argument or
+an exhausted budget returns one static code from a closed enum, never free text.
+
+The candidate revision, which is not approved and is not in the claims above:
+
+- **Results return, text does not.** A tool's declared result type, named in the frozen table, is the only thing
+  that crosses back. Worker stdout, stderr, stack traces and transport errors never do, which is what the old
+  sentence was protecting.
+- **The planner stays untrusted, so nothing is granted by returning a result to it.** A result re-enters planning
+  as labelled data, and the next plan is compiled and verified from scratch, exactly like a first plan. The loop
+  is a sequence of verified envelopes, not one envelope extended by an unverified continuation.
+- **A result that reaches a sink's arguments is a tainted argument, not a tainted state.** This is the gap the
+  record already names against per-state taint: the verifier sees a legal `source -> approval -> sink` chart while
+  the injected instruction travels inside an argument value. So an argument derived from a result must carry its
+  provenance into the call hash that approval binds to (issue #19), and the approval prompt must render that
+  argument **unelided and in the tool's declared shape**: an approval cannot be spent while any derived value is
+  collapsed, truncated or summarised. Without that, approval becomes the click that authorises whatever arrived.
+- **Bounded at the boundary.** Results are size-capped and depth-capped like plans, are never templated or
+  evaluated, and a result that exceeds its declared shape is denied with a code from the closed enum rather than
+  truncated. If that adds a member, it is added to issue #17's enum deliberately and in that one place; an enum
+  that grows by sentence is not closed.
+
+`.egm-reports/pr3/claim4_revision.md` records the EGM pass over that revision. It is a revision, not a redraw:
+claims 1, 2, 3 and 5 are untouched. The decision goes back to the user before any code depends on it.
 
 ### How the catalog is built, and why it can be trusted
 
@@ -87,23 +131,29 @@ it lands as a diff against the generated lock so review sees human intent rather
 What has actually been run, not what is intended.
 
 - **The taint invariant is expressible and the checker catches a violation.** `spec/model/SpecFence.tla`
-  models `start -> read_untrusted` setting `tainted`, with two competing successors out of the tainted
-  state. Against `SpecFence.Unsafe.cfg` the checker reports
+  models `start -> read_untrusted` setting `tainted`. The safe specification offers that state one successor,
+  through `RequestApproval`, and the unsafe one offers `SendFromTainted` instead, so the pair differs by the
+  approval node and not by a nondeterministic choice. Against `SpecFence.Unsafe.cfg` the checker reports
   `Error: Invariant NoExfilAfterUntrustedRead is violated.` with the trace
   `tainted = TRUE / node = "sink" / approved = FALSE`, exit status 12.
-- **The safe envelope is accepted.** Against `SpecFence.Safe.cfg`, where `sink` is reachable only through
-  the approval node, the checker reports `Model checking completed. No error has been found.`, exit 0,
-  with the temporal property `TerminalReachable` also checked over the complete state space.
-- **Deadlock is detected when the check is left on.** Run outside this repository with `CHECK_DEADLOCK`
-  enabled, a model whose only successor leads to a state with no enabled action reports
-  `Error: Deadlock reached.`, exit status 11. Neither committed config reproduces it: both set
-  `CHECK_DEADLOCK FALSE`, and the safe model terminates in a state with no enabled action, so this bullet
-  is `not run` from this tree until a third config lands with the check on.
+- **The safe envelope is accepted, and it does not deadlock.** Against `SpecFence.Safe.cfg`, where `sink` is
+  reachable only through the approval node and the terminal `done` state stutters through `Done`, the checker
+  reports `Model checking completed. No error has been found.`, exit 0, with
+  `CHECK_DEADLOCK TRUE` and the temporal property `TerminalReachable` both checked over the complete state
+  space. The stutter is what makes the check meaningful: without it the safe model ends in a state with no
+  enabled action, and a deadlock check could only be left off.
+- **Deadlock is detected from this tree.** `TrapSpec` offers one successor, into a `trap` state with no
+  enabled action, and `npm run model:deadlock` runs it with `CHECK_DEADLOCK TRUE`: the checker reports
+  `Error: Deadlock reached.`, exit status 11. The `spec model` job requires that status and that line, so a
+  checker that stopped reporting deadlocks can no longer pass. All three configurations now set
+  `CHECK_DEADLOCK TRUE`; the safe one passes because `Done` stutters at the terminal.
 - **The checker needs no JVM.** `everystate` 0.4.13 is a pure-Rust binary; 10 consecutive runs of the
   model above took 1.10s total, roughly 110ms each including process start.
 - **The harness itself is proven.** The `spec model` job fails unless `npm run model:red` exits 12 and
   names `NoExfilAfterUntrustedRead`, so a missing binary, a usage error or a deadlock can no longer pass
-  for a detected violation, and a model that stopped detecting exfiltration cannot report green.
+  for a detected violation, and a model that stopped detecting exfiltration cannot report green. It also
+  requires exit 0 and the line `No error has been found` from the safe model, so an exploration that stopped
+  early no longer reads as a pass, and exit 11 with `Error: Deadlock reached` from the trap model.
 - **The first implementation slice exists.** `src/spec.rs` holds the transition table, its validation and
   its canonical hash (#7/#8); `.planning/2026-12-25-spec-table.md` is that slice's record, including the
   independent review of it and what the review left open. Everything in the next bullet is what that slice
@@ -116,7 +166,18 @@ What has actually been run, not what is intended.
 
 ## Diagram
 
-- validated by: not yet. This diagram has not been shown to or validated by the user.
+- validated by: the user, 2026-12-24, decision by decision rather than as a picture:
+  - decision 1, the planner/compiler trust boundary and the catalog built outside the planner's reach:
+    **approved as stated**;
+  - decision 2, the monitor holds the credentials and the worker has no network: **approved on condition that
+    the primitive is named now**, which is the network namespace, the unix domain socket and the seccomp filter
+    in claim 2, and the matching ceiling entry;
+  - decision 3, the in-process verifier is the only gate and the model checker is a shadow pass: **approved, with
+    strict mode as the default** so every session is re-checked synchronously unless a deployment opts out into
+    sampling;
+  - decision 4, nothing flows back: **rejected**, and sent to the revision under the Claim rather than redrawn.
+  The diagram is therefore validated in three parts and one part short: no code may depend on decision 4 until the
+  revision is approved.
 
 ```mermaid
 flowchart TD
@@ -131,27 +192,32 @@ flowchart TD
   end
   subgraph session [every session start - in process - bounded by the caps]
     U[trusted user prompt] --> P[planner]
-    P -- high-level plan --> KP[watchdog compiler, air-gapped]
+    P -- high-level plan --> KP[compiler: no credentials, no network]
     CL --> KP
     KP --> KH{catalog hash still matches?}
     KH -- no --> DN[deny CATALOG_MISMATCH]
-    KH -- yes --> GV{graph verifier, pure Rust}
+    KH -- yes --> F[(frozen transition table, canonical hash)]
+    F --> GV{graph verifier, pure Rust}
     GV -- reject --> H[halt on a static error code]
-    GV -- accept --> F[(frozen transition table)]
+    GV -- accept --> OK[session admitted]
   end
-  F --> M[deterministic monitor]
-  W[worker, no credentials, no egress] -- loopback + session token --> M
+  F --> M[monitor: holds the keys, sole egress]
+  W[worker: loopback-only netns, seccomp denies AF_INET] -- unix socket + session token --> M
   M -- holds the keys --> S[tools and outbound side effects]
-  F -. sampled copy, after the decision .-> SH[shadow pass: TLA+ model checker, pure Rust]
+  F -. copy after the decision, strict mode by default .-> SH[shadow pass: TLA+ model checker, pure Rust]
   SH -. disagrees with the graph verifier .-> AL[critical alarm and quarantine]
 ```
 
-Four things are load-bearing. **Install time is the only place the catalog is written**, so the runtime
-consumes a pinned file and never rebuilds one. **The trust boundary runs between `planner` and `watchdog
-compiler`**: the plan crosses it, the catalog does not come from the planner, and nothing the worker
+Six things are load-bearing. **Install time is the only place the catalog is written**, so the runtime
+consumes a pinned file and never rebuilds one. **The trust boundary runs between `planner` and `compiler`**:
+the plan crosses it, the catalog does not come from the planner, and nothing the worker
 produces ever crosses back. **Every session compiles its own chart on the service that runs it**, so the
 gate has to run there too, in-process and bounded by the caps; nothing in the session path shells out to a
-model checker or waits on any pipeline. **The shadow pass reads a copy of the frozen table after the
+model checker or waits on any pipeline. **The table is frozen by the compiler and verified after it is
+frozen**, so the bytes the verifier reads are the bytes the monitor executes; the verifier never accepts a
+table that is then built. **The compiler and the monitor are separate components with opposite properties**:
+the compiler has no credentials and no network, the monitor has both, and that split is what makes claim 2 a
+statement about capability rather than about logging. **The shadow pass reads a copy of the frozen table after the
 decision**, sampled rather than exhaustive, which is the only reason it can afford to be slow, and its
 disagreement is an alarm rather than a per-session delay.
 
@@ -165,10 +231,21 @@ disagreement is an alarm rather than a per-session delay.
   session is the graph verifier alone, so a bug the verifier shares with its own TLA+ rendering is invisible
   to a differential check and rests on the corpus instead. Trigger: the first shadow disagreement in
   production, at which point the sampled fraction rises.
-- **Shortcut: the shadow pass samples live sessions rather than checking all of them.** Ceiling: a shape
-  that only occurs outside the sample is found late or not at all, and a rare chart may never be sampled.
-  Trigger: the first disagreement, or a deployment whose sensitivity justifies checking every session,
-  which is a compiled per-deployment setting rather than a per-plan option a planner could influence.
+- **Shortcut: strict mode checks every session synchronously, and sampling is an opt-out.** Ceiling: a
+  deployment that pays the latency pays it on every session, so a slow chart costs throughput rather than one
+  late alarm. Trigger: a deployment whose measured p99 session latency crosses its own budget, at which point
+  it opts into sampling at a fraction it has measured rather than guessed. The switch is a compiled
+  per-deployment setting, never a per-plan option a planner could influence.
+- **Shortcut: a returning result costs one verification and up to one approval per turn.** Ceiling: a ten-turn
+  loop is ten compiled envelopes and up to ten approvals, and that friction is the failure mode claim 5 exists to
+  avoid. Trigger: the first workflow abandoned because of the approval count, at which point approval covers a
+  bounded batch declared in the chart's turn budget, never a weaker per-call check. Registered here because the
+  revision under the Claim creates the loop; nothing else in this record is billed per turn.
+- **Shortcut: the worker is deprived of egress by a network namespace, a unix socket and a seccomp filter**,
+  rather than by a proxy the worker is asked to obey. Ceiling: a deployment that cannot create a namespace or
+  install a seccomp profile has capability deprivation on paper only, and the monitor's only real guarantee is
+  then the credentials it holds. Trigger: the first supported deployment that cannot use both primitives, at
+  which point the record states which half of claim 2 that deployment does not get.
 - **Shortcut: the EGM protocol is vendored as the skill file and the synthesizer, not the full plugin.**
   Ceiling: a review run in the same context is not an independent review, and the vendored copy cannot
   claim otherwise. Trigger: the first review that reports a Blocker, at which point the full plugin from
@@ -203,6 +280,17 @@ slice: #7/#8 landed the transition table and its hash, and `.planning/2026-12-25
 slice's record, carrying the independent review of it and the three decisions that review leaves open. The
 diagram above is still the design rather than the system as built, so a built diagram belongs to this
 record's next pass rather than to this one.
+
+The third pass, on 2026-12-24, is recorded in `.egm-reports/pr3/`. It ran in one context, with no reviewer
+personas, no plugin and no subagent, so it is a single review and not a Goldfish review, and it is not counted
+as one here. Its findings are checkable even so, and the record's own defects were fixed rather than listed:
+the component that enforces is no longer named two ways with opposite properties, the diagram no longer freezes
+the table after the verifier has accepted it, the evidence bullet no longer claims two competing successors
+where each specification offers one, and the deadlock bullet is reproducible from this tree instead of `not
+run`. The pass still returns **not approved**: the two questions below are unanswered, and the label algebra,
+the tier-2 derivation rule, the worker's egress primitive and the scope of what the model proves are open in it
+as Blockers. `.egm-reports/pr3/ponytail_scope.md` then orders the work: the table and the verifier before the
+catalog, the catalog before the compiler, the second opinion after the table is frozen, and the transport last.
 
 ### Decisions needed before the next pass
 
