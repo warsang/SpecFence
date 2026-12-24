@@ -13,6 +13,10 @@
     "slop": {
       "weight": 5,
       "blocking": true
+    },
+    "shellcheck": {
+      "enabled": false,
+      "note": "The preset passes the literal glob **/*.sh and nothing expands it, so shellcheck receives an argument that is not a path. Measured with shellcheck 0.11.0: the adapter scores 0.0 and takes the repository to 86.1 against a floor of 90, and it stays in the denominator even though blocking is false. The failure does not depend on this tree having no shell scripts, because shellcheck exits 2 on the literal glob when a .sh file exists too, so switching the adapter back on needs its args fixed first. scripts/check-shellcheck-waiver.mjs fails if a .sh, .bash, .zsh or .ksh file or a shell shebang lands, or if this key is removed."
     }
   },
   "adapters": [

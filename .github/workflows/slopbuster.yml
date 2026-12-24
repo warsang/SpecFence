@@ -29,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: The shellcheck waiver still holds
+        run: node scripts/check-shellcheck-waiver.mjs
+
       - name: SlopBuster
         run: npx slopbuster check
 
