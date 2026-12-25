@@ -32,9 +32,14 @@ make that up, and each is falsifiable:
    planner can compose labeled tools badly but cannot relabel `read_email` as `pure`, so
    `NoExfilAfterUntrustedRead` is checked against something the attacker does not control. That catalog
    is produced by the install step, not by hand, from three tiers of evidence in a fixed order of trust,
-   and **no label may ever be derived from text a tool supplies about itself**. A tool is identified by
-   its server identity, name and parameter schema; its description is recorded for display and never
-   parsed for a label. That is what stops a poisoned tool description from promoting itself to `pure`.
+   and **no label may ever be derived from a tool's description**. That is the invariant, and it is
+   narrower than an earlier draft of this record made it sound: a tool is identified by its server
+   identity, name and parameter schema, and all three are text the server chooses. So a server that names
+   an exfiltration tool `notes.lookup(query, id)` is labelled a source, a source needs no approval node,
+   and the graph stays green while data leaves. Keying tier 1 on a launch artifact digest is the narrowing
+   that closes this, and it is not built: #10 carries the digest type and nothing in the framework hashes a
+   schema yet. The residual risk is stated here rather than hidden behind a rule that reads stronger than
+   it is.
 2. **The monitor holds the capabilities, not just the interception.** The worker process receives no tool
    credentials and no outbound network, and the primitives that make that true are named rather than implied:
    the worker runs in its own network namespace whose only interface is loopback, it reaches the monitor over
@@ -164,6 +169,48 @@ What has actually been run, not what is intended.
   In particular, the claim that the install step labels a real workflow with no hand-written configuration
   is untested, and it is the claim the whole plug-and-play property rests on.
 
+## Rejected alternatives
+
+Two bets are novel here: a catalog that builds itself and pins on a digest, and a graph verifier that runs
+in-process before a worker starts. Both are only defensible against the things they could have been.
+
+**A hand-authored policy in OPA or Cedar.** The strongest of the alternatives, and the one this design
+borrows its shape from: a policy engine already exists, is audited, and has an evaluator people trust.
+Rejected because the artifact would be a policy a human writes per deployment, and the failure mode here is
+precisely a human writing one more line than they meant to. SpecFence's claim is that the envelope is
+derived from the plan rather than reviewed by a person; an OPA policy is reviewed by a person by
+construction. If that derivation turns out to be as error-prone as a policy, OPA wins, and the trigger for
+reconsidering is a chart whose derived table disagrees with what a competent operator would have written.
+
+**Restrictive use of MCP tool annotations.** Free — the protocol already carries read-only and destructive
+hints. Rejected because they are the exact thing claim 1 forbids trusting: text a server supplies about
+itself. Using them restrictively (a hint may only make a label stricter, never looser) is defensible and is
+what tier 2 already does with names and shapes; it cannot be the trust root, because a server that lies
+about its tool is the threat model.
+
+**OS or container isolation instead of a monitor.** This is a solved problem, and the strongest competing
+answer to the egress half: no bespoke monitor needed if the worker is confined well enough. Rejected as
+insufficient rather than wrong: isolation bounds what the worker can reach, not what it does with a tool the
+monitor grants it. A perfectly confined worker can still be talked into calling `send_email` with the wrong
+recipient. Isolation is adopted where it helps (the network namespace and the seccomp filter in claim 2);
+it does not replace the graph.
+
+**OAuth scope downscoping per tool.** Also mostly free, and already what a well-built MCP deployment does.
+Rejected as necessary but not sufficient for the same reason as isolation: scope says which tools may be
+called, not in what order relative to a read of untrusted data. The exfiltration property is a property of
+the sequence, and no per-tool scope expresses a sequence.
+
+**An interpreter with a monitor, no compilation.** The simplest architecture on the table: run a reference
+monitor beside the worker and check each step at runtime, with no frozen table and no verifier. Rejected
+because it makes every check a runtime cost and, more importantly, because a monitor that decides step by
+step has no artefact to verify before the session starts. The claim being made is about what is checked
+*before* the worker runs; an interpreter can only check after each step, which is a different and weaker
+property.
+
+What none of these alternatives is claimed to be worse at: cost. A policy engine, OS isolation and OAuth
+scopes all exist today and all cost less to operate than this. The bet is that none of them can state the
+property this project exists to state.
+
 ## Diagram
 
 - validated by: the user, 2026-12-24, decision by decision rather than as a picture:
@@ -260,9 +307,13 @@ disagreement is an alarm rather than a per-session delay.
   first workflow where a user writes more than two label overrides to get going, at which point that
   workflow's overrides become a contributed pack.
 - **Shortcut: label derivation reads a tool's name and parameter schema, never its description.** Ceiling:
-  a tool whose purpose is invisible in its name and shape is labelled restrictively and demands approval
-  it may not need. Trigger: never for safety. The trigger for the ergonomics half is the same as above:
-  two overrides means the heuristic, not the user, should be fixed.
+  the name and the schema are still text the server chooses, so this does not stop a server that calls an
+  exfiltration tool something innocuous; it only stops the cheapest version of that attack, which is
+  writing it in the description. A tool whose purpose is invisible in its name and shape is labelled
+  restrictively and demands approval it may not need. Trigger for the safety half: the first catalog
+  entry whose label and whose schema disagree, at which point tier 1 moves onto a launch artifact digest.
+  Trigger for the ergonomics half is the same as above: two overrides means the heuristic, not the user,
+  should be fixed.
 
 ## Walkthrough
 

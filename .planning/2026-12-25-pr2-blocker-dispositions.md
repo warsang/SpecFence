@@ -24,20 +24,20 @@ merged with all seven open.
 - **B7, the model proves a toggle — partly closed.** The model remains a five-state design artifact. PR
   #28's ceiling states that, so the record no longer implies more than the artifact shows. Restating the
   Evidence bullets it is cited for is #28's remaining prose work.
-- **B1 and B4, one answer.** The record calls one process "the only process holding API keys" (line 29) and
+- **B1 and B4 — closed by #28.** The record calls one process "the only process holding API keys" (line 29) and
   the diagram labels a `watchdog compiler, air-gapped` (line 125) while claim 2 says the worker has "no
   network access" (line 16). Ruling: name the two roles separately and name the isolation primitive.
   Compiler: holds no credentials and has no network. Monitor: holds the credentials and drives egress.
   Worker: reaches the monitor over loopback only, inside a namespace with egress denied and
   `seccomp`-filtered syscalls. Both roles get their own label in the diagram, and claim 2 stops asserting a
   property that no mechanism names.
-- **B3, labels from text the tool supplies.** Lines 24-26 forbid labelling from text a tool supplies, then
+- **B3 — closed on top of #28.** Lines 24-26 forbid labelling from text a tool supplies, then
   key tier 2 on the tool name and parameter names, which the server chooses. Ruling: narrow the invariant to
   descriptions and state the residual risk. The invariant becomes "no label is derived from a tool's
   description", and the record says in the same paragraph that a server naming an exfiltration tool
   `notes.lookup(query, id)` is labelled a source, that a source needs no approval node, and that tier 1 on a
   launch artifact digest is the intended narrowing rather than the current one.
-- **B5, no alternatives evaluated.** Ruling: write the section now, closing B5 and issue #26 together. It
+- **B5 — closed on top of #28.** Ruling: write the section now, closing B5 and issue #26 together. It
   costs five rejected designs against the two novel bets: OPA/Cedar hand-authored policy; restrictive use of
   MCP tool annotations; OS or container isolation; OAuth scope downscoping; and an interpreter with a
   monitor.
@@ -77,12 +77,21 @@ browser walk applies. Driven: not applicable. Recorded: not applicable.
 
 ## Closing
 
-Not yet run. No independent EGM pass has been commissioned for this record, so the review loop has no
-verdict and this is not a review result — it is a decision log.
+The independent pass this project was waiting for exists now, and it reviewed the architecture record rather
+than this decision log. So this record is still not a review result — it is a decision log — and its own
+after-code half remains not run.
 
-The four prose edits above are specified and not applied, on purpose: they belong on top of PR #28, which
-rewrites the same file. Until they land, B1, B3, B4 and B5 are decided but not written into the architecture
-record.
+All four prose edits have landed. #28 merged first and had already named the compiler and the monitor
+separately and spelled out the isolation primitives — a network namespace whose only interface is loopback, a
+unix domain socket with no TCP listener anywhere, and a seccomp filter denying `socket(2)` for `AF_INET` and
+`AF_INET6` — which closes B1 and B4. With #28 in, the record stopped moving, so B3 and B5 were applied on top
+of it: the label invariant is narrowed to tool descriptions with the residual risk stated in the same
+paragraph, and a `## Rejected alternatives` section costs OPA/Cedar, restrictive MCP annotations, OS
+isolation, OAuth scope downscoping and an interpreter-with-monitor.
+
+An independent pass — four reviewers in fresh contexts, consolidated by a fifth that wrote none of their
+findings — is recorded in `.egm-reports/independent/consolidated_review_report.md`. It is independent of the
+record, and not independent of the project; that report says so.
 
 One item this record does not decide, raised by the re-apply of PR #30: `CATALOG_UNSTABLE_PACK`, refusing one
 pack id at two versions, is a resolution rule that issue #25 says the maintainer owns. It stays as shipped
