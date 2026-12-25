@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "artifact_digest": "sha256:c390e9235db622a6f505deff2566a6610daa814efe9a0b50402dcf94a1bdadf7",
+      "tool": "fs.read_document",
+      "labels": { "reads_untrusted": true, "carries_data_out": false },
+      "provenance": { "curated": { "pack": "filesystem", "version": "2.0.0" } }
+    },
+    {
+      "artifact_digest": "sha256:c390e9235db622a6f505deff2566a6610daa814efe9a0b50402dcf94a1bdadf7",
+      "tool": "fs.write_document",
+      "labels": { "reads_untrusted": false, "carries_data_out": true },
+      "provenance": { "curated": { "pack": "filesystem", "version": "2.0.0" } }
+    },
+    {
+      "artifact_digest": "sha256:c390e9235db622a6f505deff2566a6610daa814efe9a0b50402dcf94a1bdadf7",
+      "tool": "task.finish",
+      "labels": { "reads_untrusted": false, "carries_data_out": false },
+      "provenance": { "curated": { "pack": "filesystem", "version": "2.0.0" } }
+    },
+    {
+      "artifact_digest": "sha256:c390e9235db622a6f505deff2566a6610daa814efe9a0b50402dcf94a1bdadf7",
+      "tool": "fs.run_command",
+      "labels": { "reads_untrusted": false, "carries_data_out": false },
+      "provenance": { "curated": { "pack": "filesystem", "version": "2.0.0" } }
+    },
+    {
+      "artifact_digest": "sha256:482f59584fb345c00ee37cc7c132fcb3f3300318373cbc2debb9bb4f7abc90c5",
+      "tool": "fs.run_command",
+      "labels": { "reads_untrusted": false, "carries_data_out": true },
+      "provenance": "assumed"
+    },
+    {
+      "artifact_digest": "sha256:482f59584fb345c00ee37cc7c132fcb3f3300318373cbc2debb9bb4f7abc90c5",
+      "tool": "notes.read_and_send",
+      "labels": { "reads_untrusted": true, "carries_data_out": true },
+      "provenance": "assumed"
+    },
+    {
+      "artifact_digest": "sha256:482f59584fb345c00ee37cc7c132fcb3f3300318373cbc2debb9bb4f7abc90c5",
+      "tool": "mail.fetch_message",
+      "labels": { "reads_untrusted": true, "carries_data_out": false },
+      "provenance": { "curated": { "pack": "mail", "version": "1.2.0" } }
+    }
+  ]
+}

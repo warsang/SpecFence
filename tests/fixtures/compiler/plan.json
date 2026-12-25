@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "entry": "start",
+  "states": [
+    {"id": "start", "terminal": false},
+    {"id": "read", "terminal": false},
+    {"id": "write", "terminal": false},
+    {"id": "done", "terminal": true}
+  ],
+  "steps": [
+    {"from": "start", "tool": "fs.read_document", "to": "read"},
+    {"from": "read", "tool": "fs.write_document", "to": "write"},
+    {"from": "write", "tool": "task.finish", "to": "done"}
+  ]
+}
