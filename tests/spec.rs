@@ -435,3 +435,26 @@ fn every_error_maps_to_a_stable_code() {
     }
     assert_eq!(seen.len(), 10, "two variants share a code");
 }
+
+#[test]
+fn a_taint_joins_only_with_itself() {
+    let all = [Taint::Pure, Taint::Source, Taint::Sink, Taint::Approval];
+    for left in all {
+        assert_eq!(left.join(left), Some(left), "a taint joins with itself");
+        for right in all {
+            if right == left {
+                continue;
+            }
+            assert_eq!(
+                left.join(right),
+                None,
+                "two different taints are refused rather than merged"
+            );
+            assert_eq!(
+                right.join(left),
+                None,
+                "the refusal does not depend on which side is written first"
+            );
+        }
+    }
+}
