@@ -48,7 +48,16 @@ flowchart LR
 \`\`\`
 `;
 
-function fixture(record = CLOSED_RECORD, dropProtocol = null) {
+const openRecord = (closing) =>
+  CLOSED_RECORD
+    .replace(/```mermaid\nflowchart LR\n  A\[charge\] --> B\[settle\] --> C\[receipt\]\n```\n/, '')
+    .replace('- validated by: @warsang, before any code was written', '- validated by: not yet')
+    .replace(
+      '## Closing\n- EGM, second pass: no Blocker, run in an independent context.\n- Diagram as built:',
+      `## Closing\n${closing}`,
+    );
+
+function fixture(record = CLOSED_RECORD, dropProtocol = null, withRustSource = false) {
   const root = mkdtempSync(join(tmpdir(), 'specfence-planning-'));
   for (const relative of PROTOCOLS) {
     if (relative === dropProtocol) continue;
@@ -57,11 +66,15 @@ function fixture(record = CLOSED_RECORD, dropProtocol = null) {
   }
   mkdirSync(join(root, '.planning'), { recursive: true });
   writeFileSync(join(root, '.planning', '2026-03-billing-retry.md'), record);
+  if (withRustSource) {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'lib.rs'), 'pub fn noop() {}\n');
+  }
   return root;
 }
 
-function run(record, dropProtocol = null) {
-  const root = fixture(record, dropProtocol);
+function run(record, dropProtocol = null, withRustSource = false) {
+  const root = fixture(record, dropProtocol, withRustSource);
   try {
     const result = spawnSync(process.execPath, [CHECKER, root], { encoding: 'utf8' });
     return { code: result.status, output: `${result.stdout}${result.stderr}` };
@@ -120,10 +133,42 @@ test('a closed record that leaves reviewer independence unsaid fails', () => {
 });
 
 test('an open record needs no built diagram and no validator', () => {
-  const open = CLOSED_RECORD
-    .replace(/```mermaid\nflowchart LR\n  A\[charge\] --> B\[settle\] --> C\[receipt\]\n```\n/, '')
-    .replace('- validated by: @warsang, before any code was written', '- validated by: not yet')
-    .replace('## Closing\n- EGM, second pass: no Blocker, run in an independent context.\n- Diagram as built:', '## Closing\nNot yet run. No code exists.');
-  const { code, output } = run(open);
+  const { code, output } = run(openRecord('Not yet run. No code exists.'));
+  assert.equal(code, 0, output);
+});
+
+test('a record that says no code exists fails once Rust sources exist', () => {
+  const { code, output } = run(openRecord('Not yet run. No code exists.'), null, true);
+  assert.equal(code, 1, output);
+  assert.match(output, /while src\/ holds 1 Rust source file\(s\) \(lib\.rs\)/);
+});
+
+test('a record whose status denies the crates fails once Rust sources exist', () => {
+  const record = openRecord('Not yet run.').replace(
+    '# record',
+    '# record\n\n- status: open, the crates are not written',
+  );
+  const { code, output } = run(record, null, true);
+  assert.equal(code, 1, output);
+  assert.match(output, /"crates are not written"/);
+});
+
+test('an open record that does not claim no code passes once Rust sources exist', () => {
+  const { code, output } = run(openRecord('Not yet run.'), null, true);
+  assert.equal(code, 0, output);
+});
+
+test('a record that only names the phrase in backticks passes once Rust sources exist', () => {
+  const record = openRecord('Not yet run. The guard catches `no code exists` and `crates are not written`.');
+  const { code, output } = run(record, null, true);
+  assert.equal(code, 0, output);
+});
+
+test('prose outside the declared state may name the phrase once Rust sources exist', () => {
+  const record = openRecord('Not yet run.').replace(
+    'Retrying a charge is idempotent.',
+    'Retrying a charge is idempotent, though no code exists that proves it yet.',
+  );
+  const { code, output } = run(record, null, true);
   assert.equal(code, 0, output);
 });

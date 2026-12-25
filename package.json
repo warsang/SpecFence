@@ -8,8 +8,8 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "slop": "slopbuster check --no-adapters",
-    "check": "slopbuster check",
+    "slop": "node scripts/clean-tool-state.mjs && slopbuster check --no-adapters",
+    "check": "node scripts/clean-tool-state.mjs && slopbuster check",
     "pipeline": "slopbuster pipeline",
     "planning": "node scripts/check-planning.mjs",
     "waiver": "node scripts/check-shellcheck-waiver.mjs",

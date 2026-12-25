@@ -3,5 +3,7 @@ node_modules/
 slopbuster.md
 slopbuster.sarif
 target/
+.desloppify/
+.worktrees/
 *.gif
 !docs/**/*.gif

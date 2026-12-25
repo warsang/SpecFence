@@ -11,7 +11,9 @@ const PROTOCOLS = [
   '.agents/agents/synthesizer.md',
 ];
 
-const OPEN_MARKERS = [/not yet run/i, /not run\b/i, /no code exists/i, /still open/i, /pending/i];
+const OPEN_MARKERS = [/not yet run/i, /not run\b/i, /still open/i, /pending/i];
+
+const NO_CODE_MARKERS = [/no code exists/i, /no code written/i, /crates are not written/i];
 
 function splitSections(markdown) {
   const sections = new Map();
@@ -34,7 +36,38 @@ function fenceCount(text) {
   return (text.match(/```mermaid\b/g) ?? []).length;
 }
 
-function checkRecord(name, markdown) {
+function rustSources(root) {
+  const source = join(root, 'src');
+  if (!existsSync(source) || !statSync(source).isDirectory()) return [];
+  return readdirSync(source)
+    .filter((entry) => entry.endsWith('.rs'))
+    .sort();
+}
+
+function assertedText(markdown) {
+  // A record has to be able to name the claim it is about. Text inside an inline code span is a mention,
+  // not an assertion, so it never trips the guard that catches a record denying the code that exists.
+  return markdown.replace(/`[^`\n]*`/g, ' ');
+}
+
+function declaredState(markdown) {
+  // A record declares the state of the tree in its front matter and in `## Closing`. Prose elsewhere is
+  // allowed to name the phrases this guard looks for, because a record describing the rule is not a record
+  // denying the code.
+  const lines = [];
+  let closing = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    const heading = /^##\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      closing = heading[1].trim().toLowerCase() === 'closing';
+      continue;
+    }
+    if (closing || /^\s*[-*]\s*(status|scope)\s*:/i.test(line)) lines.push(line);
+  }
+  return lines.join('\n');
+}
+
+function checkRecord(name, markdown, sources) {
   const problems = [];
   const sections = splitSections(markdown);
   const byLower = new Map([...sections.keys()].map((key) => [key.toLowerCase(), key]));
@@ -51,7 +84,19 @@ function checkRecord(name, markdown) {
   const diagram = get('Diagram');
   const walkthrough = get('Walkthrough');
   const scale = get('Ceiling and trigger');
-  const isClosed = !OPEN_MARKERS.some((marker) => marker.test(closing));
+  if (sources.length > 0) {
+    const declared = assertedText(declaredState(markdown));
+    const claims = NO_CODE_MARKERS.filter((marker) => marker.test(declared));
+    if (claims.length > 0) {
+      problems.push(
+        `${name}: says ${claims.map((marker) => `"${marker.source}"`).join(', ')} while src/ holds ${sources.length} Rust source file(s) (${sources.join(', ')}); a record must describe the code that exists`,
+      );
+    }
+  }
+  const closingAsserted = assertedText(closing);
+  const isClosed =
+    !NO_CODE_MARKERS.some((marker) => marker.test(closingAsserted)) &&
+    !OPEN_MARKERS.some((marker) => marker.test(closingAsserted));
 
   if (fenceCount(diagram) < 1) {
     problems.push(`${name}: "## Diagram" has no fenced mermaid block`);
@@ -99,6 +144,7 @@ function main(root) {
   }
 
   const planning = join(root, '.planning');
+  const sources = rustSources(root);
   if (!existsSync(planning) || !statSync(planning).isDirectory()) {
     problems.push('no .planning directory');
   } else {
@@ -109,7 +155,7 @@ function main(root) {
       problems.push('no planning record in .planning');
     }
     for (const record of records) {
-      problems.push(...checkRecord(record, readFileSync(join(planning, record), 'utf8')));
+      problems.push(...checkRecord(record, readFileSync(join(planning, record), 'utf8'), sources));
     }
   }
 
