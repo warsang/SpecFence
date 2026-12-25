@@ -18,6 +18,10 @@ use crate::monitor::ToolCall;
 /// The largest frame [`Monitor::serve`] will parse: the argument cap plus room for the envelope around it.
 pub const MAX_FRAME_BYTES: usize = call::MAX_ARGUMENT_BYTES + 4096;
 
+/// The word a completion is answered with, in both fields of its frame. It is written once here so the
+/// `reply` and `code` fields of [`Reply::frame`] cannot disagree about what a completion is called.
+const COMPLETED: &str = "COMPLETED";
+
 /// The transport's unit: one request from a worker.
 ///
 /// The token is the session's, the state and tool are the worker's claim about what it is asking for, and
@@ -77,9 +81,21 @@ impl Reply {
     /// The stable code in this reply, whether it came from a decision, a refusal or a completion.
     pub fn code(&self) -> &'static str {
         match self {
-            Reply::Completed(_) => "COMPLETED",
+            Reply::Completed(_) => COMPLETED,
             Reply::Denied(deny) => deny.code(),
             Reply::Refused(refusal) => refusal.code(),
+        }
+    }
+
+    /// The `reply` field: which of the three answers this frame carries.
+    ///
+    /// A completion's word is the same as its [`Reply::code`], because a completion carries no other one, so
+    /// the two read from [`COMPLETED`] rather than spelling it again.
+    fn verb(&self) -> &'static str {
+        match self {
+            Reply::Completed(_) => COMPLETED,
+            Reply::Denied(_) => "DENIED",
+            Reply::Refused(_) => "REFUSED",
         }
     }
 
@@ -87,10 +103,10 @@ impl Reply {
     /// this reply can be forged by a value that arrived in a call.
     pub fn frame(&self) -> String {
         match self {
-            Reply::Completed(output) => json!({ "reply": "COMPLETED", "output": output }).to_string(),
-            Reply::Denied(deny) => json!({ "reply": "DENIED", "code": deny.code() }).to_string(),
+            Reply::Completed(output) => json!({ "reply": self.verb(), "output": output }).to_string(),
+            Reply::Denied(deny) => json!({ "reply": self.verb(), "code": deny.code() }).to_string(),
             Reply::Refused(refusal) => {
-                json!({ "reply": "REFUSED", "code": refusal.code() }).to_string()
+                json!({ "reply": self.verb(), "code": refusal.code() }).to_string()
             }
         }
     }

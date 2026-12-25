@@ -6,13 +6,14 @@
 //! consumer that matches every variant keeps matching every variant, and there is no "unknown" arm to fall
 //! into: adding a member is a breaking change here rather than a string that arrives at a worker.
 
+use crate::catalog::CATALOG_MISMATCH;
 use std::fmt;
 
 /// Every way a decided call is refused.
 ///
-/// The codes are the wire format. A worker gets `{"reply":"DENIED","code":"TRANSITION_DENIED"}` and never a
-/// sentence, a state name or an argument, because all three would be a channel from the table back to the
-/// thing it constrains.
+/// The codes are the wire format. A worker gets a `code` from [`Deny::code`] and a `reply` of `DENIED`, and
+/// never a sentence, a state name or an argument, because all three would be a channel from the table back
+/// to the thing it constrains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Deny {
     /// The pair the call named has no transition, or the guard list admits none, or the state is terminal.
@@ -53,7 +54,7 @@ impl Deny {
             Deny::StateTimeout => "STATE_TIMEOUT",
             Deny::BudgetExhausted => "BUDGET_EXHAUSTED",
             Deny::ArgumentInvalid => "ARGUMENT_INVALID",
-            Deny::CatalogMismatch => "CATALOG_MISMATCH",
+            Deny::CatalogMismatch => CATALOG_MISMATCH,
             Deny::InternalDeny => "INTERNAL_DENY",
         }
     }
@@ -138,15 +139,21 @@ impl fmt::Display for Refusal {
 mod tests {
     use super::{Deny, Refusal};
 
+    /// Every variant's code has to be its own. Two variants that shared one would make the wire answer
+    /// ambiguous, and a worker that cannot tell which refusal it got is a worker that has to guess.
+    fn assert_codes_are_distinct(codes: &[&str]) {
+        let mut distinct = codes.to_vec();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), codes.len(), "two variants share a code");
+    }
+
     #[test]
     fn deny_all_names_every_variant() {
         for (position, deny) in Deny::ALL.iter().enumerate() {
             assert_eq!(deny.index(), position, "{} is out of order", deny.code());
         }
-        let mut codes: Vec<&str> = Deny::ALL.iter().map(|deny| deny.code()).collect();
-        codes.sort_unstable();
-        codes.dedup();
-        assert_eq!(codes.len(), Deny::ALL.len(), "two variants share a code");
+        assert_codes_are_distinct(&Deny::ALL.map(|deny| deny.code()));
     }
 
     #[test]
@@ -154,9 +161,6 @@ mod tests {
         for (position, refusal) in Refusal::ALL.iter().enumerate() {
             assert_eq!(refusal.index(), position, "{} is out of order", refusal.code());
         }
-        let mut codes: Vec<&str> = Refusal::ALL.iter().map(|refusal| refusal.code()).collect();
-        codes.sort_unstable();
-        codes.dedup();
-        assert_eq!(codes.len(), Refusal::ALL.len(), "two variants share a code");
+        assert_codes_are_distinct(&Refusal::ALL.map(|refusal| refusal.code()));
     }
 }

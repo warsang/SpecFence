@@ -47,19 +47,21 @@ runtime enforcement point, and it claims five things, each falsifiable by a test
 
 Everything below was run in this worktree, on the tree this record is committed with.
 
-- `cargo test`: 2 unit, 22 `tests/catalog.rs`, 19 `tests/lock.rs`, 23 `tests/monitor.rs`, 26 `tests/spec.rs`,
-  9 doc — 101 passing, 0 failing.
+- `cargo test --all-features` on this branch rebased onto `375c0bb`: 2 unit, 22 `tests/catalog.rs`, 25
+  `tests/lock.rs`, 23 `tests/monitor.rs`, 7 `tests/relock.rs`, 20 `tests/shadow.rs`, 26 `tests/spec.rs`, 12
+  doctests: 137 passing, 0 failing. The `relock` and `shadow` suites arrived with main (#35, #36) after this
+  branch was cut, which is why they are not this change's tests.
 - `cargo clippy --all-targets -- -D warnings`: clean, no warnings.
 - `node scripts/check-planning.mjs`: `planning: protocols present, every record has its six sections`.
 - `node scripts/check-dependencies.mjs`: 22 resolved packages, every one on the reviewed allowlist. No
   dependency is added: the hash chain, the canonical encoder and the token source are std plus `sha2`, which
   the table hash already used.
-- `npm test`: 46 passing, 0 failing (the Node suite of `scripts/*.test.mjs`).
-- **Gate:** `rm -rf .desloppify && ./node_modules/.bin/slopbuster check` reports
-  `SlopBuster score 100.0 / 100 floor 90 baseline 100.0`, `slop pass 1.000 0 findings, 0 errors`,
-  `Verdict PASS`. First run of this pass and what it found is recorded under `## Closing`.
-- **What the tests actually pin, by claim:** #17 — four unrecognised shapes in one test, the terminal rule,
-  the priority order, `INTERNAL_DENY` from an injected panic, both code tables, `STATE_TIMEOUT`,
+- `npm test`: 50 passing, 0 failing (the Node suite of `scripts/*.test.mjs`, four of them new: see below).
+- **Gate:** `rm -rf .desloppify && ./node_modules/.bin/slopbuster check --no-adapters` reports
+  `slop pass 1.000 0 findings, 0 errors`, `SlopBuster score 100.0 / 100 floor 90 baseline 100.0`,
+  `No new findings.`, `Verdict PASS`, after the four findings below were fixed. The adapter-free run is
+  the local gate here: the bare `slopbuster check` stalls on its `desloppify` lane in this environment,
+  and CI's `slop gate` job is the authoritative one.
   `BUDGET_EXHAUSTED`, `CATALOG_MISMATCH` at the call and at construction, and the three-size measurement.
   #18 — delete, swap and field-rewrite each named at the first bad index, the admit-without-completion crash
   window driven through `prepare`, no argument value in the log, a hostile state name that cannot forge a
@@ -71,6 +73,39 @@ Everything below was run in this worktree, on the tree this record is committed 
 - **What was measured, not asserted:** the per-decision nanoseconds at 10/100/1000 states and the ns/entry of
   chain verification are printed by the tests. The assertions around them are smoke alarms with a wide bound,
   not proofs; see `## Ceiling and trigger`.
+
+
+### The gate run, and the four findings it made me fix
+
+The first gate run on this branch was not the pass the bullet above describes. It read `slop FAIL 0.950`,
+`11 findings, 1 errors`, against a baseline of 100.0, and every finding was in code this change added:
+
+- **SB305, an error**: `30 source files but 4 test files (ratio 0.13, required 0.15)`. The seven new
+  `src/monitor/*.rs` files raised the source count and the rule recognises a Node test by `*.test.mjs`, so the
+  fix is a genuine test rather than a re-baseline or a rename: `scripts/clean-tool-state.test.mjs` pins
+  `scripts/clean-tool-state.mjs`, the script `npm run check` runs before every gate, which had no test at all.
+  It proves the state directory goes with everything inside it, that a neighbouring tool directory, a nested
+  same-name directory and a `-backup` sibling survive, that a clean tree is a silent pass, and that the
+  no-argument form cleans the working directory. Pointing the script at `.desloppify-typo` fails three of the
+  four tests, which is the check that they can fail.
+- **SB503, one site**: the deep `match` in `Monitor::resolve` became `fn guard_admits(...) -> Result<bool, Deny>`
+  called with `?`. Same three answers; the panicking-guard test still catches a regression, and admitting on
+  `Err(_)` fails it.
+- **SB402, nine literals with no owner**: `CATALOG_MISMATCH` is now one `pub(crate) const` in `src/catalog.rs`
+  read by both `Deny::code()` and `LockError::code()`, so two types answering one condition cannot drift.
+  `COMPLETED` is a constant in `src/monitor/wire.rs` with a `verb()` for the reply field. `TRANSITION_DENIED`
+  left a doc comment that restated a code `Deny::code` already owns. Two identical assertion bodies became one
+  `assert_codes_are_distinct` helper. The pin path and the tool name moved into `tests/support/mod.rs`, which
+  already owned the other tool names. The inline table and the benchmark's state row became fixtures
+  (`tests/fixtures/monitor.json`, `tests/fixtures/state.json`, `tests/fixtures/open_end.json`) read by the
+  doctests instead of re-written in them.
+
+Nothing was suppressed, no test was renamed or deleted, and the baseline was not touched. One doctest got
+stronger rather than quieter: the `Monitor::new` example asserted `reply.contains("COMPLETED")` and now asserts
+`assert_eq!(monitor.run(ready), Reply::Completed("done"))`, which pins the typed reply and the upstream output.
+The properties the change is for were re-mutated afterwards: a panicking guard admitted, a renamed audit token,
+a non-terminal fixture state and a renamed completion word each fail the suite.
+
 
 ## Diagram
 

@@ -6,6 +6,14 @@ use std::fmt;
 const DIGEST_HEX_LEN: usize = 64;
 const DIGEST_PREFIX: &str = "sha256:";
 
+/// The code a disagreement between the catalog and the table is answered with.
+///
+/// Two answers carry it and they are one fact: a pin that would not load says it as
+/// [`LockError`](crate::lock::LockError), and a decided call whose tool the pin does not admit says it as
+/// [`Deny::CatalogMismatch`](crate::monitor::Deny::CatalogMismatch). It is named once here so an operator
+/// reading the first and a worker reading the second cannot be told two different things about it.
+pub(crate) const CATALOG_MISMATCH: &str = "CATALOG_MISMATCH";
+
 /// Why a digest could not be accepted. A digest is either 64 lowercase hex characters or
 /// `sha256:` followed by those 64; there is no third state, so "no digest" is not expressible.
 #[derive(Debug, Clone, PartialEq, Eq)]

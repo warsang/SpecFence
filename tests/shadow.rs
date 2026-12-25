@@ -2,6 +2,8 @@
 //! the same shape: a re-check double answers, the fast path has already answered, and the assertion is
 //! about what happened after the two were compared — an alarm, a hold, or nothing.
 
+pub mod support;
+
 use specfence::catalog::Pack;
 use specfence::lock::Lock;
 use specfence::shadow::{
@@ -10,12 +12,9 @@ use specfence::shadow::{
 };
 use specfence::spec::{self, SpecError, ValidatedTable};
 use std::cell::{Cell, RefCell};
+use support::CATALOG_LOCK;
 
 const SAFE: &str = include_str!("fixtures/safe.json");
-
-/// The pin the suite decides against, addressed from the package root, which is the working
-/// directory cargo gives an integration test binary.
-const PIN: &str = "tests/fixtures/catalog.lock";
 
 /// A session id that falls inside a one-in-a-thousand sample, and one that does not. Both are fixed by the
 /// digest of the id, so neither can drift with the order a test runs in.
@@ -107,7 +106,7 @@ impl Fixture {
 
     fn around(source: &str) -> Fixture {
         let table = spec::parse(source).expect("the fixture is a valid table");
-        let catalog = Lock::load(PIN)
+        let catalog = Lock::load(CATALOG_LOCK)
             .expect("the pin fixture parses")
             .hash()
             .expect("the pin fixture hashes");

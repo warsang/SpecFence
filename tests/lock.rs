@@ -1,4 +1,4 @@
-mod support;
+pub mod support;
 
 use specfence::catalog::{
     label, ArtifactDigest, LabelledTool, PackEntry, Packs, Provenance, ToolLabels,

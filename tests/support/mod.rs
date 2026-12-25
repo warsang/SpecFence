@@ -2,6 +2,11 @@
 //!
 //! It lives here rather than in each test file because the same tool names written twice have room to
 //! drift apart, and a fixture that disagrees with itself tests nothing.
+//!
+//! Every binary that declares it says `pub mod support;`. An integration test is its own crate, so a
+//! member only one of them reads is unreachable from the others, and the `dead_code` lint counts that as
+//! dead. The declaration states what the module is — a fixture library every suite shares — rather than
+//! silencing the lint with an `allow`.
 
 use specfence::catalog::{ArtifactDigest, Pack, PackEntry, Packs, ToolDescriptor, ToolLabels};
 
@@ -12,6 +17,13 @@ pub const TOOL_WRITE: &str = "fs.write";
 pub const TOOL_NOTES: &str = "notes.lookup";
 pub const PACK_ID: &str = "filesystem";
 pub const PACK_VERSION: &str = "1.0.0";
+
+/// Where the pin the suite decides against lives, addressed from the package root, which is the working
+/// directory cargo gives an integration test binary.
+///
+/// It is named here for the same reason the tool names are: three test binaries reading one fixture by
+/// spelling its path three times is three places for the fixture to move out of step with.
+pub const CATALOG_LOCK: &str = "tests/fixtures/catalog.lock";
 
 pub fn digest_of(bytes: &[u8]) -> ArtifactDigest {
     ArtifactDigest::of_bytes(bytes)

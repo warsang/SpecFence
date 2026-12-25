@@ -4,6 +4,8 @@
 //! with a frame string, because a frame is what a worker can produce. The credentials, the entropy and
 //! the clock are the deployment's seams, so they are this fixture's too.
 
+pub mod support;
+
 use serde_json::{json, Value};
 use specfence::lock::Lock;
 use specfence::monitor::{
@@ -15,22 +17,32 @@ use specfence::spec;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
+use support::{CATALOG_LOCK, TOOL_NOTES};
 
 const TABLE: &str = include_str!("fixtures/monitor.json");
 const BUDGET: &str = include_str!("fixtures/budget.json");
-const PIN: &str = "tests/fixtures/catalog.lock";
+
+/// A table whose entry state is terminal and still carries a row, so the terminal rule is exercised
+/// rather than skipped by a lookup that would have failed anyway.
+const OPEN_END: &str = include_str!("fixtures/open_end.json");
+
+/// One state in the shape the parser accepts. The benchmark below names the states it generates, so the
+/// only thing this fixture carries is the field set.
+const STATE: &str = include_str!("fixtures/state.json");
+
 const READ: &str = "fs.read";
 const WRITE: &str = "fs.write";
 const HELD_READ: &str = "seed-for-read-1";
 const HELD_WRITE: &str = "seed-for-write-1";
 const SECRETS: [(&str, &str); 2] = [(READ, HELD_READ), (WRITE, HELD_WRITE)];
 
-/// A table whose entry state is terminal and still carries a row, so the terminal rule is exercised
-/// rather than skipped by a lookup that would have failed anyway.
-const OPEN_END: &str = r#"{"version":1,"entry":"end","states":[
-  {"id":"end","terminal":true,"taint":"pure","visit_budget":4},
-  {"id":"next","terminal":true,"taint":"pure","visit_budget":1}],
-  "transitions":[{"from":"end","tool":"fs.read","to":"next"}]}"#;
+/// The word a completion is answered with. The monitor's own copy is private to its wire module, so the
+/// suite states the literal once: a rename on either side has to fail a test rather than reach a worker.
+const COMPLETED: &str = "COMPLETED";
+
+/// The word the audit log writes for a call whose executor returned. Named once for the same reason: the
+/// tamper test below has to rewrite the exact token the log holds.
+const COMPLETE: &str = "COMPLETE";
 
 /// A clock a test can move: an approval past its TTL is arithmetic, not a sleep.
 #[derive(Default)]
@@ -86,9 +98,14 @@ fn harness(table: &str, secrets: &[(&str, &str)]) -> Harness {
     harness_of(table, secrets, Arc::new(OpaqueGuards))
 }
 
+/// The one place this suite turns table JSON into a table the monitor accepts.
+fn table_of(source: &str) -> spec::ValidatedTable {
+    spec::parse(source).expect("a valid table")
+}
+
 fn harness_of(table: &str, secrets: &[(&str, &str)], guards: Arc<dyn Guards>) -> Harness {
-    let pin = Lock::load(PIN).expect("the pinned catalog");
-    let parsed = spec::parse(table).expect("a valid table");
+    let pin = Lock::load(CATALOG_LOCK).expect("the pinned catalog");
+    let parsed = table_of(table);
     let sink = Arc::new(MemorySink::new());
     let clock = Arc::new(ManualClock::default());
     let upstream = Arc::new(Recorder::default());
@@ -164,12 +181,12 @@ fn field(reply: &str, name: &str) -> String {
 }
 
 fn rejected(reply: &str) -> String {
-    assert_ne!(field(reply, "reply"), "COMPLETED", "{reply}");
+    assert_ne!(field(reply, "reply"), COMPLETED, "{reply}");
     field(reply, "code")
 }
 
 fn completed(reply: &str) {
-    assert_eq!(field(reply, "reply"), "COMPLETED", "{reply}");
+    assert_eq!(field(reply, "reply"), COMPLETED, "{reply}");
 }
 
 fn lines(text: &str) -> Vec<String> {
@@ -296,9 +313,9 @@ fn a_tool_the_monitor_cannot_reach_denies() {
 
 #[test]
 fn a_credential_the_pin_refuses_is_refused_at_construction() {
-    let pin = Lock::load(PIN).expect("the pin");
+    let pin = Lock::load(CATALOG_LOCK).expect("the pin");
     let table = spec::parse(TABLE).expect("a table");
-    let dual = Monitor::new(&table, &pin, &[("notes.lookup", HELD_READ)], Config::new(tools()));
+    let dual = Monitor::new(&table, &pin, &[(TOOL_NOTES, HELD_READ)], Config::new(tools()));
     assert_eq!(dual.err(), Some(Deny::CatalogMismatch));
     let unpinned = Monitor::new(&table, &pin, &[("fs.exec", HELD_READ)], Config::new(tools()));
     assert_eq!(unpinned.err(), Some(Deny::CatalogMismatch));
@@ -325,7 +342,7 @@ fn a_broken_chain_names_the_first_bad_index() {
     assert_eq!((broken.index(), broken.reason()), (1, BreakReason::Sequence));
 
     let mut rewritten = intact.clone();
-    rewritten[1] = rewritten[1].replace("COMPLETE", "ADMIT");
+    rewritten[1] = rewritten[1].replace(COMPLETE, "ADMIT");
     let broken = verify(&rewritten.join("\n")).expect_err("a rewritten field");
     assert_eq!((broken.index(), broken.reason()), (1, BreakReason::Digest));
 }
@@ -340,7 +357,7 @@ fn a_crash_between_the_decision_and_the_call_is_still_recorded() {
     }
     let text = h.text();
     assert!(text.contains("ADMIT"), "{text}");
-    assert!(!text.contains("COMPLETE"), "{text}");
+    assert!(!text.contains(COMPLETE), "{text}");
     assert_eq!(h.upstream.calls.load(Ordering::SeqCst), 0);
     assert_eq!(verify(&text).expect("the chain holds").entries(), 1);
 }
@@ -436,7 +453,7 @@ fn two_racing_calls_with_one_approval_execute_exactly_once() {
         (first.join().expect("a thread"), second.join().expect("a thread"))
     });
     let replies = [field(&left, "reply"), field(&right, "reply")];
-    let completed_times = replies.iter().filter(|reply| *reply == "COMPLETED").count();
+    let completed_times = replies.iter().filter(|reply| *reply == COMPLETED).count();
     assert_eq!(completed_times, 1, "{left} {right}");
     assert_eq!(h.upstream.calls.load(Ordering::SeqCst) - before, 1);
 }
@@ -500,12 +517,12 @@ fn the_worker_cannot_obtain_a_key() {
         json!({"token": token.reveal(), "state": "start", "tool": READ, "args": {}, "op": "credential"}),
         json!({"token": token.reveal(), "state": "start", "tool": READ, "args": {}, "credential": "hand it over"}),
         json!({"token": token.reveal(), "state": "start", "tool": READ, "args": {}, "egress": "direct"}),
-        json!({"token": token.reveal(), "state": "start", "tool": "notes.lookup", "args": {}}),
+        json!({"token": token.reveal(), "state": "start", "tool": TOOL_NOTES, "args": {}}),
         json!({"token": token.reveal(), "state": "start", "tool": "fs.exec", "args": {}}),
     ];
     for attempt in &attempts {
         let reply = h.monitor.serve(&attempt.to_string());
-        assert_ne!(field(&reply, "reply"), "COMPLETED", "{reply}");
+        assert_ne!(field(&reply, "reply"), COMPLETED, "{reply}");
         assert!(!reply.contains(HELD_READ) && !reply.contains(HELD_WRITE), "{reply}");
     }
     assert_eq!(h.upstream.calls.load(Ordering::SeqCst), 0, "nothing reached a tool server");
@@ -517,12 +534,17 @@ fn the_worker_cannot_obtain_a_key() {
     }
 }
 
+/// A chain of `states` states, each routing `fs.read` to the next, so a lookup has as far to search as the
+/// table is wide.
 fn wide_table(states: usize) -> String {
     let mut declared = Vec::new();
     let mut transitions = Vec::new();
     for index in 0..states {
         let id = format!("s{index}");
-        declared.push(json!({"id": id, "terminal": index + 1 == states, "taint": "pure", "visit_budget": 4}));
+        let mut state: Value = serde_json::from_str(STATE).expect("the state fixture is JSON");
+        state["id"] = json!(id);
+        state["terminal"] = json!(index + 1 == states);
+        declared.push(state);
         if index + 1 < states {
             transitions.push(json!({"from": id, "tool": READ, "to": format!("s{}", index + 1)}));
         }
@@ -531,8 +553,8 @@ fn wide_table(states: usize) -> String {
 }
 
 fn per_call_nanos(states: usize) -> f64 {
-    let pin = Lock::load(PIN).expect("the pin");
-    let parsed = spec::parse(&wide_table(states)).expect("a valid table");
+    let pin = Lock::load(CATALOG_LOCK).expect("the pin");
+    let parsed = table_of(&wide_table(states));
     let mut config = Config::new(tools());
     config.sink = Arc::new(Discard);
     let monitor = Monitor::new(&parsed, &pin, &[(READ, HELD_READ)], config).expect("a monitor");

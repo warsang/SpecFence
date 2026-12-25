@@ -172,7 +172,9 @@ impl Monitor {
     ///
     /// ```
     /// use specfence::lock::Lock;
-    /// use specfence::monitor::{Config, Credential, Monitor, ToolCall, Unavailable, Upstream};
+    /// use specfence::monitor::{
+    ///     Config, Credential, Monitor, Prepared, Reply, ToolCall, Unavailable, Upstream,
+    /// };
     /// use std::sync::Arc;
     ///
     /// struct Nop;
@@ -183,19 +185,19 @@ impl Monitor {
     /// }
     ///
     /// let pin = Lock::load("tests/fixtures/catalog.lock").expect("the pinned catalog");
-    /// let table = specfence::spec::parse(BOOTSTRAP).expect("a valid table");
+    /// let source = std::fs::read_to_string("tests/fixtures/monitor.json").expect("the fixture table");
+    /// let table = specfence::spec::parse(&source).expect("the fixture table parses");
     /// let monitor = Monitor::new(&table, &pin, &[("fs.read", "seed-for-read")], Config::new(Arc::new(Nop)))
     ///     .expect("every tool the table routes is pinned and held");
-    /// # const BOOTSTRAP: &str = r#"{"version":1,"entry":"start","states":[
-    /// #   {"id":"start","terminal":false,"taint":"pure","visit_budget":4},
-    /// #   {"id":"done","terminal":true,"taint":"pure","visit_budget":1}],
-    /// #   "transitions":[{"from":"start","tool":"fs.read","to":"done"}]}"#;
     /// let (_, token) = monitor.open_session().expect("a fresh session");
-    /// let reply = monitor.serve(&format!(
+    /// let request = format!(
     ///     r#"{{"token":"{}","state":"start","tool":"fs.read","args":{{"path":"a.txt"}}}}"#,
     ///     token.reveal()
-    /// ));
-    /// assert!(reply.contains("COMPLETED"), "{reply}");
+    /// );
+    /// let Prepared::Admitted(ready) = monitor.prepare(&request) else {
+    ///     panic!("the table routes this call from the entry state, so it has to be admitted");
+    /// };
+    /// assert_eq!(monitor.run(ready), Reply::Completed("done".to_string()));
     /// ```
     pub fn new(
         table: &ValidatedTable,
@@ -447,13 +449,23 @@ impl Monitor {
         }
         let row = state.row(call.tool()).ok_or(Deny::TransitionDenied)?;
         for step in row.steps() {
-            match catch_unwind(AssertUnwindSafe(|| self.guards.admits(step.guard(), call))) {
-                Ok(true) => return Ok((state, step)),
-                Ok(false) => continue,
-                Err(_) => return Err(Deny::InternalDeny),
+            if self.guard_admits(step, call)? {
+                return Ok((state, step));
             }
         }
         Err(Deny::TransitionDenied)
+    }
+
+    /// Ask one step's guard, and turn a panicking guard into a denial.
+    ///
+    /// The guard is the one implementation a deployment supplies, so it is also the one place a decision can
+    /// unwind. Catching it here rather than at the seam keeps the monitor's answer in its own vocabulary:
+    /// whatever the guard did, the worker is told [`Deny::InternalDeny`] and the state does not move.
+    fn guard_admits(&self, step: &Step, call: &ToolCall) -> Result<bool, Deny> {
+        match catch_unwind(AssertUnwindSafe(|| self.guards.admits(step.guard(), call))) {
+            Ok(admitted) => Ok(admitted),
+            Err(_) => Err(Deny::InternalDeny),
+        }
     }
 
     /// The half of the catalog check a table cannot make: the pin has to know the tool and admit it, and the
