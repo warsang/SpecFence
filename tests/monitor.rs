@@ -100,7 +100,7 @@ fn harness(table: &str, secrets: &[(&str, &str)]) -> Harness {
 
 /// The one place this suite turns table JSON into a table the monitor accepts.
 fn table_of(source: &str) -> spec::ValidatedTable {
-    spec::parse(source).expect("a valid table")
+    spec::parse(source).expect("the monitor fixture parses")
 }
 
 fn harness_of(table: &str, secrets: &[(&str, &str)], guards: Arc<dyn Guards>) -> Harness {

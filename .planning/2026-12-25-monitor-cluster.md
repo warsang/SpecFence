@@ -47,10 +47,11 @@ runtime enforcement point, and it claims five things, each falsifiable by a test
 
 Everything below was run in this worktree, on the tree this record is committed with.
 
-- `cargo test --all-features` on this branch rebased onto `375c0bb`: 2 unit, 22 `tests/catalog.rs`, 25
-  `tests/lock.rs`, 23 `tests/monitor.rs`, 7 `tests/relock.rs`, 20 `tests/shadow.rs`, 26 `tests/spec.rs`, 12
-  doctests: 137 passing, 0 failing. The `relock` and `shadow` suites arrived with main (#35, #36) after this
-  branch was cut, which is why they are not this change's tests.
+- `cargo test --all-features` on this branch rebased onto `6264ef3`: 2 unit, 22 `tests/catalog.rs`, 22
+  `tests/compiler.rs`, 25 `tests/lock.rs`, 23 `tests/monitor.rs`, 7 `tests/relock.rs`, 16 `tests/render.rs`, 20
+  `tests/shadow.rs`, 26 `tests/spec.rs`, 16 doctests: 179 passing, 0 failing. The `compiler`, `relock`,
+  `render` and `shadow` suites arrived with main (#35, #36, #39, #40) after this branch was cut, which is why
+  they are not this change's tests.
 - `cargo clippy --all-targets -- -D warnings`: clean, no warnings.
 - `node scripts/check-planning.mjs`: `planning: protocols present, every record has its six sections`.
 - `node scripts/check-dependencies.mjs`: 22 resolved packages, every one on the reviewed allowlist. No
