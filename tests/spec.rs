@@ -353,6 +353,20 @@ fn identifiers_are_a_non_empty_ascii_name() {
 }
 
 #[test]
+fn a_dotted_or_hyphenated_tool_name_parses() {
+    for name in ["fs.read_text", "gmail-send", "a.b-c_d"] {
+        let renamed = SAFE.replace("\"tool\": \"read_email\"", &format!("\"tool\": \"{name}\""));
+        assert_ne!(renamed, SAFE, "the fixture did not change for {name}");
+        let table =
+            spec::parse(&renamed).unwrap_or_else(|error| panic!("{name} should parse: {error:?}"));
+        assert!(
+            table.transitions().iter().any(|row| row.tool() == name),
+            "{name} should be the tool on a row"
+        );
+    }
+}
+
+#[test]
 fn every_error_maps_to_a_stable_code() {
     let codes = [
         (

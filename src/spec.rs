@@ -23,13 +23,12 @@ pub const MAX_TABLE_BYTES: usize = 1024 * 1024;
 /// already stored.
 pub const CANONICAL_TAG: &[u8] = b"specfence.table.v1\0";
 
-/// The bytes an identifier may be written with: `a-z`, `0-9` and `_`, at least one of them.
+/// The bytes an identifier may be written with: `a-z`, `0-9`, `_`, `.` and `-`, at least one of them.
 ///
-/// The set is ASCII, so an identifier is unchanged by Unicode normalization and NFC is a property of the
-/// input rather than a step the encoder has to run. It is deliberately narrow: a name that cannot be
-/// written here is a catalog problem to settle before a table is compiled, not an ambiguity to resolve in
-/// the hash.
-const IDENTIFIER_BYTES: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
+/// The set is ASCII, so NFC is a property of the input rather than a step the encoder runs. `.` and `-`
+/// are here because real tools carry them (`fs.read_text`, `gmail-send`); a leading or trailing separator
+/// is still refused, because `done` and `done.` would be two names a reader cannot tell apart.
+const IDENTIFIER_BYTES: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_.-";
 
 const TABLE_KEYS: [&str; 4] = ["version", "entry", "states", "transitions"];
 const STATE_KEYS: [&str; 4] = ["id", "terminal", "taint", "visit_budget"];
@@ -444,7 +443,8 @@ fn validate(raw: RawTable) -> Result<ValidatedTable, SpecError> {
 }
 
 fn check_identifier(field: &'static str, value: &str) -> Result<(), SpecError> {
-    let valid = !value.is_empty() && value.bytes().all(|byte| IDENTIFIER_BYTES.contains(&byte));
+    let edge = value.starts_with(['.', '-']) || value.ends_with(['.', '-']);
+    let valid = !edge && !value.is_empty() && value.bytes().all(|byte| IDENTIFIER_BYTES.contains(&byte));
     if valid {
         return Ok(());
     }
