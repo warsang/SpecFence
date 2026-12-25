@@ -44,6 +44,12 @@ function rustSources(root) {
     .sort();
 }
 
+function assertedText(markdown) {
+  // A record has to be able to name the claim it is about. Text inside an inline code span is a mention,
+  // not an assertion, so it never trips the guard that catches a record denying the code that exists.
+  return markdown.replace(/`[^`\n]*`/g, ' ');
+}
+
 function checkRecord(name, markdown, sources) {
   const problems = [];
   const sections = splitSections(markdown);
@@ -62,16 +68,18 @@ function checkRecord(name, markdown, sources) {
   const walkthrough = get('Walkthrough');
   const scale = get('Ceiling and trigger');
   if (sources.length > 0) {
-    const claims = NO_CODE_MARKERS.filter((marker) => marker.test(markdown));
+    const asserted = assertedText(markdown);
+    const claims = NO_CODE_MARKERS.filter((marker) => marker.test(asserted));
     if (claims.length > 0) {
       problems.push(
         `${name}: says ${claims.map((marker) => `"${marker.source}"`).join(', ')} while src/ holds ${sources.length} Rust source file(s) (${sources.join(', ')}); a record must describe the code that exists`,
       );
     }
   }
+  const closingAsserted = assertedText(closing);
   const isClosed =
-    !NO_CODE_MARKERS.some((marker) => marker.test(closing)) &&
-    !OPEN_MARKERS.some((marker) => marker.test(closing));
+    !NO_CODE_MARKERS.some((marker) => marker.test(closingAsserted)) &&
+    !OPEN_MARKERS.some((marker) => marker.test(closingAsserted));
 
   if (fenceCount(diagram) < 1) {
     problems.push(`${name}: "## Diagram" has no fenced mermaid block`);

@@ -157,3 +157,9 @@ test('an open record that does not claim no code passes once Rust sources exist'
   const { code, output } = run(openRecord('Not yet run.'), null, true);
   assert.equal(code, 0, output);
 });
+
+test('a record that only names the phrase in backticks passes once Rust sources exist', () => {
+  const record = openRecord('Not yet run. The guard catches `no code exists` and `crates are not written`.');
+  const { code, output } = run(record, null, true);
+  assert.equal(code, 0, output);
+});
