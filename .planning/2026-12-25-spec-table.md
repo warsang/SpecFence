@@ -13,7 +13,8 @@
 
 PR #27 landed the `spec` module with 11 passing tests and a clean clippy run, and it is still not safe to
 build on, because the module's central promise — a hash identifies a table that passed validation — is
-not enforced. Seven claims are falsifiable here, and each one is checked by a test that fails today.
+not enforced. Seven claims are falsifiable here, and each one is checked by a test that fails when the rule
+behind it is removed: the six mutations below are that check, not a promise.
 
 1. **No public path turns JSON into a hashed table without validation.** Today `Table` has all-public
    fields and a derived `Deserialize`, so `serde_json::from_str::<Table>` skips `validate` entirely.
@@ -56,13 +57,39 @@ What has actually been run, not what is intended. Every line is a command whose 
 - **Blocker 3 reproduces**: `cargo test` on the installed 1.96.0 prints `error: rustc 1.96.0 is not
   supported by the following packages: specfence@0.1.0 requires rustc 1.100`, and the same failure is
   what the `cargo-clippy` adapter reports, taking the SlopBuster score to 88.2 against a 90 floor.
-- **The crate does build on a real toolchain**: `cargo +1.88.0 test --offline` runs the 11 existing tests
-  green on rustc 1.88.0 (2025-06-23), and serde, serde_json and sha2 declare `rust-version = "1.71"`, so
-  1.88.0 is above every floor in the tree and is a version this machine can install and run.
+- **The tests fail when the rule they name is removed.** Six mutations, each applied to `src/spec.rs` in a
+  throwaway copy of the tree, run with `cargo test --offline`, and reverted:
+
+  ```text
+  no domain tag                    canonical_bytes_start_with_the_domain_tag, hash_is_stable_across_processes
+  no identifier check              identifiers_are_a_non_empty_ascii_name
+  no duplicate/ambiguity rejection an_identical_row_written_twice_is_rejected,
+                                   one_successor_and_two_guards_is_rejected,
+                                   two_successors_for_one_state_and_tool_are_rejected
+  no canonical sorting             array_order_does_not_change_the_hash,
+                                   states_and_transitions_are_stored_in_canonical_order,
+                                   hash_is_stable_across_processes
+  no unknown-key walk              an_unknown_field_is_reported_exactly_as_written,
+                                   a_chart_that_declares_its_own_caps_is_rejected
+  Deserialize on the validated     the compile-fail doctest on ValidatedTable fails, which is the class
+  types                            check for claim 1 rather than one instance of it
+  ```
+
+- **The golden hash is not this crate's own opinion.** The documented layout — tag, version, length-prefixed
+  entry, sorted states, sorted transitions — was reimplemented independently over the three fixtures and
+  reproduces `52cf9c5f…` byte for byte, so the pinned value is not just what the first run happened to
+  print.
+- **The crate builds on a real toolchain, and it is the oldest one this machine has.**
+  `cargo +1.88.0 test --offline` ran the 11 pre-fix tests green on rustc 1.88.0 (2025-06-23);
+  serde, serde_json and sha2 declare `rust-version = "1.71"`, so 1.88.0 is above every floor in the tree.
 - **The resolved dependency set is 22 packages**: `cargo metadata --format-version 1 --locked` returns 21
-  external crates plus `specfence`; that set is what the allowlist pins.
-- **Not yet evidenced:** the fix itself. The tests that fail on the current tree do not exist yet, so the
-  numbers above are the pre-fix ones and this record is open.
+  external crates plus `specfence`, and `node scripts/check-dependencies.mjs` reports
+  `dependencies: 22 resolved packages, every one on the reviewed allowlist`.
+- **After the fix:** `cargo test` is 25 tests and 4 doctests green on 1.96.0, and `cargo +1.88.0 test
+  --offline` is the same 25 and 4; `cargo clippy --all-targets -- -D warnings` exits 0 on both.
+- **Not yet evidenced:** the GitHub `rust` job. Nothing is pushed in this pass, so the job that installs
+  1.88.0 from `RUST_TOOLCHAIN` has not run on a runner; its first run is where "that version exists and
+  builds this crate in CI" is confirmed.
 
 ## Diagram
 
@@ -141,9 +168,14 @@ The review of PR #27 is the independent pass: it ran outside this work, it found
 Majors, and every one of them is fixed or recorded here. This document was written before the fix, so the
 diagram above is the plan rather than a description of what the code turned out to be.
 
-The gate sequence has not been run against the fixed tree yet: this section is written before the
-implementation, and the commit that lands the fix replaces this paragraph with the lines the gates
-printed, including the two toolchain runs.
+The gate sequence against the fixed tree, run on 2026-12-25:
+
+- `cargo test`: 25 passed, 4 doctests passed. `cargo +1.88.0 test --offline`: the same 25 and 4.
+- `cargo clippy --all-targets -- -D warnings`: exit 0 on 1.96.0 and on 1.88.0.
+- `node scripts/check-planning.mjs`: exit 0. `node scripts/check-msrv.mjs`: exit 0.
+  `node scripts/check-dependencies.mjs`: exit 0. `npm test`: 41 passed.
+- `npm run model:check`: exit 0. `npm run model:red`: exit 12 and names `NoExfilAfterUntrustedRead`.
+- `slopbuster check` on a clean tree: 100.0 / 100, floor 90, baseline 100.0, verdict PASS.
 
 The record is still open for one reason and it is not a code reason: the diagram above has not been
 validated by the maintainer. Under the review loop that is not approval, so this record is not closed and

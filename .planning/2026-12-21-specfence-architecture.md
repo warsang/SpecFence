@@ -1,13 +1,18 @@
 # SpecFence: architecture record
 
-- status: open, no code written
+- status: open, and the architecture is not approved. The first implementation slice exists: issues #7/#8
+  landed `src/spec.rs`, the transition table with its validation and its canonical hash. Its own record is
+  `.planning/2026-12-25-spec-table.md`. The compiler, verifier, monitor, catalog bootstrap and differential
+  run are still design.
 - EGM: run 2026-12-23 with the full plugin (`google/elephant-goldfish-model` 0.2.0), stages 5 to 8, each
   reviewer in a fresh context with no drafting history. Findings are in `.egm-reports/pr2/`:
   `consolidated_review_report.md` for stages 5 to 7 and `intermediate_zoom_out_report.md` for the stage 8
   audit that folded them. The vendored copy under `.agents/skills/egm-review/` is still the protocol text
   and one synthesizer, not a runnable plugin, which is why the pass used the full plugin.
 - opened: 2026-12-21
-- scope: this record covers the architecture only. The Rust crates are not written.
+- scope: this record covers the architecture. The `spec` module exists (#7/#8) and is described by
+  `.planning/2026-12-25-spec-table.md`; everything else written here, from the catalog and the compiler to
+  the monitor, the shadow pass and the caps, is a design claim with no implementation behind it yet.
 
 ## Claim
 
@@ -99,6 +104,10 @@ What has actually been run, not what is intended.
 - **The harness itself is proven.** The `spec model` job fails unless `npm run model:red` exits 12 and
   names `NoExfilAfterUntrustedRead`, so a missing binary, a usage error or a deadlock can no longer pass
   for a detected violation, and a model that stopped detecting exfiltration cannot report green.
+- **The first implementation slice exists.** `src/spec.rs` holds the transition table, its validation and
+  its canonical hash (#7/#8); `.planning/2026-12-25-spec-table.md` is that slice's record, including the
+  independent review of it and what the review left open. Everything in the next bullet is what that slice
+  does not do.
 - **Not yet evidenced:** the Rust graph verifier, the monitor, the catalog bootstrap, the compiler, and the
   differential test between the verifier and the model. None of them exist yet. The EGM pass over this
   record has run; no EGM pass has been run on an implementation.
@@ -185,11 +194,15 @@ there is no interface to drive and no flow to record.
 
 ## Closing
 
-The before-code half has run. The EGM pass over this record on 2026-12-23 is recorded in `.egm-reports/pr2/`
-and raised open Blockers, so under the review loop this record is not approved. Every reviewer ran in a fresh
-context with no drafting history, so the pass was independent. No code exists for the product, so the
-after-code half of the loop has not started: only the gate scripts and the model are in the tree, and the
-diagram as built does not exist yet.
+The record is still open, and the reason has not changed: the EGM pass over it on 2026-12-23 is recorded in
+`.egm-reports/pr2/` and raised open Blockers, and the two decisions below are unanswered. Every reviewer in
+that pass ran in a fresh context with no drafting history, so the pass was independent.
+
+What has changed is what exists behind the design. The after-code half of the loop has started on one
+slice: #7/#8 landed the transition table and its hash, and `.planning/2026-12-25-spec-table.md` is that
+slice's record, carrying the independent review of it and the three decisions that review leaves open. The
+diagram above is still the design rather than the system as built, so a built diagram belongs to this
+record's next pass rather than to this one.
 
 ### Decisions needed before the next pass
 

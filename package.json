@@ -13,6 +13,8 @@
     "pipeline": "slopbuster pipeline",
     "planning": "node scripts/check-planning.mjs",
     "waiver": "node scripts/check-shellcheck-waiver.mjs",
+    "msrv": "node scripts/check-msrv.mjs",
+    "dependencies": "node scripts/check-dependencies.mjs",
     "model:check": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Safe.cfg",
     "model:red": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Unsafe.cfg",
     "test": "node --test"

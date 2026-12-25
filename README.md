@@ -6,11 +6,15 @@ network.
 
 ## Status
 
-**Nothing is implemented yet.** This repository currently holds the quality gate, the vendored review
-protocols, the design record, and one executable TLA+ model. There are no Rust crates, so there is no
-compiler, verifier, monitor or catalog. The architecture is under review, not settled; read
-[`.planning/2026-12-21-specfence-architecture.md`](.planning/2026-12-21-specfence-architecture.md) for the
-claim, the evidence gathered so far, and the four open questions that matter most.
+**One slice is implemented.** `src/spec.rs` holds the transition table (#7): strict JSON with unknown
+fields rejected at every level, identifiers restricted to a non-empty `[a-z0-9_]`, and duplicate state
+ids, undeclared states, repeated rows and ambiguous successors all refused. A table hash is taken over a
+domain-separated canonical encoding, and only a validated table has one. There is no compiler, verifier,
+monitor or catalog yet, so nothing here runs a session. The architecture is under review, not settled:
+read [`2026-12-21-specfence-architecture.md`](.planning/2026-12-21-specfence-architecture.md) for the
+claim, the evidence gathered so far, and the open questions that matter most, and
+[`2026-12-25-spec-table.md`](.planning/2026-12-25-spec-table.md) for what this slice covers and what it
+deliberately does not.
 
 ## What the design commits to
 
@@ -31,11 +35,16 @@ claim, the evidence gathered so far, and the four open questions that matter mos
 
 ```bash
 npm ci
-npm run check      # slopbuster: score, rules, adapters
-npm run pipeline   # capability report, including the planning record
-npm test           # the planning checker, proven against eight mutations
+npm run check        # slopbuster: score, rules, adapters
+npm run pipeline     # capability report, including the planning record
+npm test             # every Node gate, and a proof that each one fails when it should
+npm run planning     # the planning record's own contract
+npm run msrv         # the declared MSRV is the toolchain CI installs
+npm run dependencies # the resolved dependency tree is the reviewed allowlist
 npm run model:check  # NoExfilAfterUntrustedRead must hold on the safe model
 npm run model:red    # the unsafe model must still be rejected; these checks fail if it is not
+cargo test           # the table schema, its rejections, and the pinned table hash
+cargo clippy --all-targets -- -D warnings
 ```
 
 The commands above are this repository's own checks over a fixed model. They are not part of a SpecFence
@@ -58,9 +67,11 @@ protocol text, not the full plugin, and the record says which it got.
 | Path | What it is |
 | --- | --- |
 | `.agents/` | vendored review protocols read by agents |
-| `.planning/` | the design record, checked by `scripts/check-planning.mjs` |
+| `.planning/` | the design records, checked by `scripts/check-planning.mjs` |
 | `spec/model/` | the TLA+ model and its two configurations |
-| `scripts/` | the planning-record check and its tests |
-| `.github/workflows/` | `slop gate`, `planning record` and `spec model` |
+| `src/` | the crate; `spec` is the transition table, its validation and its hash |
+| `tests/` | the crate's integration tests, including the pinned table hash |
+| `scripts/` | the planning, waiver, MSRV and dependency checks, each with its tests |
+| `.github/workflows/` | `slop gate`, `rust`, `planning record` and `spec model` |
 
 Vendored files and their licences are listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

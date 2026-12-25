@@ -1,9 +1,9 @@
 # Third-party notices
 
-SpecFence vendors four files from outside projects and depends on two npm packages. Every vendored file
-is a byte-identical copy of the upstream file at the commit named below, taken through the pins recorded
-in `warsang/SlopBuster`'s `vendor/upstreams.json`. They are never edited in place: re-vendor and note the
-new commit in the same change.
+SpecFence vendors four files from outside projects, depends on two npm packages, and compiles twenty-one
+Rust crates. Every vendored file is a byte-identical copy of the upstream file at the commit named below,
+taken through the pins recorded in `warsang/SlopBuster`'s `vendor/upstreams.json`. They are never edited in
+place: re-vendor and note the new commit in the same change.
 
 ## Vendored files
 
@@ -36,6 +36,25 @@ model checker ran.
 Both are pinned to exact versions with no range, because a gate whose engine moves under it is a gate that
 changes its mind between two runs. `everystate` ships a prebuilt binary and needs no JVM; it is checked at
 `npm run model:check` and is never part of the runtime monitor.
+
+## Rust dependencies
+
+The crate depends on three direct crates and resolves twenty-one. Every one is named with its reason in
+`scripts/check-dependencies.mjs`, which fails CI when the resolved tree carries a crate nobody read, so
+this table and that allowlist describe the same set. Licences below are read from each crate's own
+manifest at the version `Cargo.lock` pins.
+
+| Crate | Version | Licence | Why |
+| --- | --- | --- | --- |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | table schema derives |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | the table schema is JSON |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 | the table hash |
+
+The other eighteen arrive with those three: `serde_core`, `serde_derive`, `itoa`, `memchr` (Unlicense OR
+MIT), `zmij` (MIT), `proc-macro2`, `quote`, `syn`, `unicode-ident` ((MIT OR Apache-2.0) AND Unicode-3.0),
+`digest`, `block-buffer`, `crypto-common`, `generic-array` (MIT), `typenum`, `cfg-if`, `cpufeatures`,
+`libc` and `version_check`. None of them opens a socket, and the allowlist is what keeps that true: a
+denylist of forbidden crate names would pass anything nobody thought to write down.
 
 ## The ponytail convention
 

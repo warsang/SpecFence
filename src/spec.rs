@@ -1,9 +1,47 @@
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+//! The transition table: its schema, its validation, and its canonical hash.
+//!
+//! A table is the artifact a session is allowed to execute, so its hash names an artifact that passed
+//! validation rather than any JSON that happens to parse. That property is structural: [`ValidatedTable`]
+//! has no public field and no `Deserialize`, [`parse`] is the only way to obtain one, and the encoder and
+//! the hash accept nothing else. Deserialisation happens into a private `RawTable` that carries no hash
+//! and no constructor of its own.
 
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+
+/// The largest table, in bytes, that [`parse`] will look at. The limit is checked before any parsing, so
+/// a caller cannot spend memory proportional to a document it was always going to reject.
 pub const MAX_TABLE_BYTES: usize = 1024 * 1024;
 
+/// The domain separation tag that opens the canonical encoding.
+///
+/// Approvals hash argument bytes with the same digest, so without a tag a table hash and an approval hash
+/// would be the same kind of value and one could be presented as the other. The tag names the encoding
+/// version, which makes an encoding change a new tag rather than a silent reinterpretation of every hash
+/// already stored.
+pub const CANONICAL_TAG: &[u8] = b"specfence.table.v1\0";
+
+/// The bytes an identifier may be written with: `a-z`, `0-9` and `_`, at least one of them.
+///
+/// The set is ASCII, so an identifier is unchanged by Unicode normalization and NFC is a property of the
+/// input rather than a step the encoder has to run. It is deliberately narrow: a name that cannot be
+/// written here is a catalog problem to settle before a table is compiled, not an ambiguity to resolve in
+/// the hash.
+const IDENTIFIER_BYTES: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
+
+const TABLE_KEYS: [&str; 4] = ["version", "entry", "states", "transitions"];
+const STATE_KEYS: [&str; 4] = ["id", "terminal", "taint", "visit_budget"];
+const TRANSITION_KEYS: [&str; 5] = ["from", "tool", "to", "guard", "priority"];
+
+/// The taint a state carries. Labels live in the catalog, never in the plan, so a table can only name one
+/// of these four.
+///
+/// ```
+/// let taint: specfence::spec::Taint = serde_json::from_str("\"source\"").expect("a snake_case name");
+/// assert_eq!(taint, specfence::spec::Taint::Source);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Taint {
@@ -24,44 +62,166 @@ impl Taint {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// A state of a validated table. Its fields are private because a state is only ever part of a table that
+/// passed validation, and a public field would be a way to edit the table behind the hash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct State {
-    pub id: String,
-    pub terminal: bool,
-    pub taint: Taint,
-    pub visit_budget: u32,
+    id: String,
+    terminal: bool,
+    taint: Taint,
+    visit_budget: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+impl State {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn terminal(&self) -> bool {
+        self.terminal
+    }
+
+    pub fn taint(&self) -> Taint {
+        self.taint
+    }
+
+    pub fn visit_budget(&self) -> u32 {
+        self.visit_budget
+    }
+}
+
+/// A transition of a validated table, private for the same reason as [`State`].
+///
+/// `guard` is carried and hashed but not interpreted here: it becomes meaningful with the monitor, and
+/// until then its text is opaque to this module.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Transition {
-    pub from: String,
-    pub tool: String,
-    pub to: String,
+    from: String,
+    tool: String,
+    to: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub guard: Option<String>,
+    guard: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority: Option<u32>,
+    priority: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Table {
-    pub version: u8,
-    pub entry: String,
-    pub states: Vec<State>,
-    pub transitions: Vec<Transition>,
+impl Transition {
+    pub fn from_state(&self) -> &str {
+        &self.from
+    }
+
+    pub fn tool(&self) -> &str {
+        &self.tool
+    }
+
+    pub fn to_state(&self) -> &str {
+        &self.to
+    }
+
+    pub fn guard(&self) -> Option<&str> {
+        self.guard.as_deref()
+    }
+
+    pub fn priority(&self) -> Option<u32> {
+        self.priority
+    }
 }
 
+/// A table that passed [`parse`]. The only type [`canonical_bytes`] and [`table_hash`] accept.
+///
+/// There is deliberately no `Deserialize` impl and no public field, so JSON cannot become a hashed table
+/// without validation, and a struct literal cannot edit a table after the fact:
+///
+/// ```compile_fail
+/// let table: specfence::spec::ValidatedTable = serde_json::from_str("{}").expect("no Deserialize impl");
+/// ```
+///
+/// A validated table cannot be built from a struct literal either, because no field is public:
+///
+/// ```compile_fail
+/// let table = specfence::spec::ValidatedTable {
+///     version: 1,
+///     entry: "start".to_string(),
+///     states: Vec::new(),
+///     transitions: Vec::new(),
+///     canonical: Vec::new(),
+/// };
+/// ```
+///
+/// The fallible constructor is the only way in, and it is also where validation runs:
+///
+/// ```
+/// let json = r#"{"version": 1, "entry": "start", "states": [
+///   {"id": "start", "terminal": true, "taint": "pure", "visit_budget": 1}], "transitions": []}"#;
+/// let table = specfence::spec::parse(json).expect("a valid table");
+/// assert_eq!(table.entry(), "start");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ValidatedTable {
+    version: u8,
+    entry: String,
+    states: Vec<State>,
+    transitions: Vec<Transition>,
+    #[serde(skip)]
+    canonical: Vec<u8>,
+}
+
+impl ValidatedTable {
+    /// The schema version the table declared. It is not the encoding version, which lives in
+    /// [`CANONICAL_TAG`].
+    pub fn version(&self) -> u8 {
+        self.version
+    }
+
+    /// The state a session starts in. It is guaranteed to be one of [`states`](Self::states).
+    pub fn entry(&self) -> &str {
+        &self.entry
+    }
+
+    /// Every state, sorted by id. The order is canonical, so two tables that describe the same graph
+    /// compare equal as well as hashing equal.
+    pub fn states(&self) -> &[State] {
+        &self.states
+    }
+
+    /// Every transition, sorted by `from`, `tool`, `priority`, `to` and `guard`. That sort is total
+    /// because validation rejects a second row for one `(from, tool, priority)`.
+    pub fn transitions(&self) -> &[Transition] {
+        &self.transitions
+    }
+}
+
+/// Every way a table can be refused. The code of each variant is part of the public surface: a session
+/// denies with one of these strings and nothing else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpecError {
-    TooLarge { limit: usize, actual: usize },
+    TooLarge {
+        limit: usize,
+        actual: usize,
+    },
     Malformed(String),
     UnknownField(String),
+    InvalidName {
+        field: &'static str,
+        value: String,
+    },
     DuplicateState(String),
     MissingEntry(String),
     UnknownState(String),
+    DuplicateTransition {
+        from: String,
+        tool: String,
+        priority: Option<u32>,
+    },
+    AmbiguousTransition {
+        from: String,
+        tool: String,
+        priority: Option<u32>,
+    },
+    Unencodable {
+        limit: usize,
+        actual: usize,
+    },
 }
 
 impl SpecError {
@@ -70,116 +230,312 @@ impl SpecError {
             SpecError::TooLarge { .. } => "TABLE_TOO_LARGE",
             SpecError::Malformed(_) => "TABLE_MALFORMED",
             SpecError::UnknownField(_) => "TABLE_UNKNOWN_FIELD",
+            SpecError::InvalidName { .. } => "TABLE_INVALID_NAME",
             SpecError::DuplicateState(_) => "TABLE_DUPLICATE_STATE",
             SpecError::MissingEntry(_) => "TABLE_MISSING_ENTRY",
             SpecError::UnknownState(_) => "TABLE_UNKNOWN_STATE",
+            SpecError::DuplicateTransition { .. } => "TABLE_DUPLICATE_TRANSITION",
+            SpecError::AmbiguousTransition { .. } => "TABLE_AMBIGUOUS_TRANSITION",
+            SpecError::Unencodable { .. } => "TABLE_UNENCODABLE",
         }
     }
 }
 
 impl std::fmt::Display for SpecError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.describe())
+    }
+}
+
+impl SpecError {
+    /// The sentence a code stands for. It is built as a string rather than written straight into the
+    /// formatter so that every arm stays one expression instead of a nested block.
+    fn describe(&self) -> String {
         match self {
             SpecError::TooLarge { limit, actual } => {
-                write!(f, "table is {actual} bytes, over the {limit} byte limit")
+                format!("table is {actual} bytes, over the {limit} byte limit")
             }
-            SpecError::Malformed(detail) => write!(f, "table is malformed: {detail}"),
-            SpecError::UnknownField(field) => write!(f, "table carries an unknown field: {field}"),
-            SpecError::DuplicateState(id) => write!(f, "state {id} is declared twice"),
-            SpecError::MissingEntry(id) => write!(f, "entry state {id} is not declared"),
-            SpecError::UnknownState(id) => write!(f, "transition names an undeclared state: {id}"),
+            SpecError::Malformed(detail) => format!("table is malformed: {detail}"),
+            SpecError::UnknownField(field) => format!("table carries an unknown field: {field}"),
+            SpecError::InvalidName { field, value } => format!(
+                "{field} {value:?} is not a name: it must be at least one character from a-z, 0-9 and _"
+            ),
+            SpecError::DuplicateState(id) => format!("state {id} is declared twice"),
+            SpecError::MissingEntry(id) => format!("entry state {id} is not declared"),
+            SpecError::UnknownState(id) => format!("transition names an undeclared state: {id}"),
+            SpecError::DuplicateTransition { from, tool, priority } => format!(
+                "the row from {from} on {tool} with {} is declared twice, so one table would have two hashes",
+                priority_label(*priority)
+            ),
+            SpecError::AmbiguousTransition { from, tool, priority } => format!(
+                "the row from {from} on {tool} with {} is declared twice with different successors, so the successor is undefined",
+                priority_label(*priority)
+            ),
+            SpecError::Unencodable { limit, actual } => format!(
+                "a length of {actual} does not fit the canonical encoding, whose limit is {limit}"
+            ),
         }
     }
 }
 
 impl std::error::Error for SpecError {}
 
-pub fn parse(input: &str) -> Result<Table, SpecError> {
+fn priority_label(priority: Option<u32>) -> String {
+    match priority {
+        Some(value) => format!("priority {value}"),
+        None => "no priority".to_string(),
+    }
+}
+
+/// The JSON shape of a table, as it arrives. It has no hash, no accessor and no public visibility: the
+/// only thing to do with a `RawTable` is hand it to validation.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTable {
+    version: u8,
+    entry: String,
+    states: Vec<RawState>,
+    transitions: Vec<RawTransition>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawState {
+    id: String,
+    terminal: bool,
+    taint: Taint,
+    visit_budget: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTransition {
+    from: String,
+    tool: String,
+    to: String,
+    #[serde(default)]
+    guard: Option<String>,
+    #[serde(default)]
+    priority: Option<u32>,
+}
+
+/// Read a table and return it only if it is valid, canonical and hashed.
+///
+/// The steps are ordered so that the first thing an attacker controls is the last thing that can decide
+/// the outcome: the size limit, then the key set at every level, then the typed shape, then names, then
+/// the graph's references, then successor uniqueness.
+pub fn parse(input: &str) -> Result<ValidatedTable, SpecError> {
     if input.len() > MAX_TABLE_BYTES {
         return Err(SpecError::TooLarge {
             limit: MAX_TABLE_BYTES,
             actual: input.len(),
         });
     }
-    let table: Table = serde_json::from_str(input).map_err(classify)?;
-    validate(&table)?;
-    Ok(table)
+    let value: Value = serde_json::from_str(input).map_err(malformed)?;
+    reject_unknown_fields(&value)?;
+    let raw: RawTable = serde_json::from_value(value).map_err(malformed)?;
+    validate(raw)
 }
 
-fn classify(error: serde_json::Error) -> SpecError {
-    let message = error.to_string();
-    match extract_unknown_field(&message) {
-        Some(field) => SpecError::UnknownField(field),
-        None => SpecError::Malformed(message),
-    }
+fn malformed(error: serde_json::Error) -> SpecError {
+    SpecError::Malformed(error.to_string())
 }
 
-fn extract_unknown_field(message: &str) -> Option<String> {
-    let marker = "unknown field `";
-    let start = message.find(marker)? + marker.len();
-    let rest = &message[start..];
-    let end = rest.find('`')?;
-    Some(rest[..end].to_string())
+/// Reject any key the schema does not name, at every level, before the typed parse runs.
+///
+/// `serde`'s `deny_unknown_fields` catches the same input, but it reports the offending key only inside a
+/// formatted message, so recovering the name meant slicing a string and a field called ``x`y`` was
+/// reported as `x`. Walking the parsed value keeps the key exactly as written and leaves
+/// `deny_unknown_fields` as defence in depth.
+fn reject_unknown_fields(value: &Value) -> Result<(), SpecError> {
+    let table = match value.as_object() {
+        Some(object) => object,
+        None => return Ok(()),
+    };
+    reject_unknown_keys(table, &TABLE_KEYS)?;
+    reject_unknown_row_keys(table, "states", &STATE_KEYS)?;
+    reject_unknown_row_keys(table, "transitions", &TRANSITION_KEYS)?;
+    Ok(())
 }
 
-fn validate(table: &Table) -> Result<(), SpecError> {
-    let mut ids: HashSet<&str> = HashSet::new();
-    for state in &table.states {
-        if !ids.insert(state.id.as_str()) {
-            return Err(SpecError::DuplicateState(state.id.clone()));
-        }
+fn reject_unknown_row_keys(
+    table: &Map<String, Value>,
+    field: &str,
+    allowed: &[&str],
+) -> Result<(), SpecError> {
+    let Some(Value::Array(rows)) = table.get(field) else {
+        return Ok(());
+    };
+    for row in rows {
+        let Some(object) = row.as_object() else {
+            continue;
+        };
+        reject_unknown_keys(object, allowed)?;
     }
-    if !ids.contains(table.entry.as_str()) {
-        return Err(SpecError::MissingEntry(table.entry.clone()));
-    }
-    for transition in &table.transitions {
-        if !ids.contains(transition.from.as_str()) {
-            return Err(SpecError::UnknownState(transition.from.clone()));
-        }
-        if !ids.contains(transition.to.as_str()) {
-            return Err(SpecError::UnknownState(transition.to.clone()));
+    Ok(())
+}
+
+fn reject_unknown_keys(object: &Map<String, Value>, allowed: &[&str]) -> Result<(), SpecError> {
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(SpecError::UnknownField(key.clone()));
         }
     }
     Ok(())
 }
 
-pub fn canonical_bytes(table: &Table) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.push(table.version);
-    push_str(&mut out, &table.entry);
+fn validate(raw: RawTable) -> Result<ValidatedTable, SpecError> {
+    check_identifier("entry", &raw.entry)?;
 
-    let mut states: Vec<&State> = table.states.iter().collect();
-    states.sort_by(|a, b| a.id.cmp(&b.id));
-    out.extend_from_slice(&(states.len() as u32).to_le_bytes());
+    let mut states = Vec::with_capacity(raw.states.len());
+    for row in raw.states {
+        check_identifier("state.id", &row.id)?;
+        states.push(State {
+            id: row.id,
+            terminal: row.terminal,
+            taint: row.taint,
+            visit_budget: row.visit_budget,
+        });
+    }
+
+    let mut transitions = Vec::with_capacity(raw.transitions.len());
+    for row in raw.transitions {
+        check_identifier("transition.from", &row.from)?;
+        check_identifier("transition.tool", &row.tool)?;
+        check_identifier("transition.to", &row.to)?;
+        transitions.push(Transition {
+            from: row.from,
+            tool: row.tool,
+            to: row.to,
+            guard: row.guard,
+            priority: row.priority,
+        });
+    }
+
+    let mut declared: HashSet<&str> = HashSet::new();
+    for state in &states {
+        if !declared.insert(state.id.as_str()) {
+            return Err(SpecError::DuplicateState(state.id.clone()));
+        }
+    }
+    if !declared.contains(raw.entry.as_str()) {
+        return Err(SpecError::MissingEntry(raw.entry.clone()));
+    }
+    for transition in &transitions {
+        if !declared.contains(transition.from.as_str()) {
+            return Err(SpecError::UnknownState(transition.from.clone()));
+        }
+        if !declared.contains(transition.to.as_str()) {
+            return Err(SpecError::UnknownState(transition.to.clone()));
+        }
+    }
+    reject_duplicate_and_ambiguous(&transitions)?;
+
+    states.sort_by(|left, right| left.id.cmp(&right.id));
+    transitions.sort_by(|left, right| sort_key(left).cmp(&sort_key(right)));
+    let canonical = encode(raw.version, &raw.entry, &states, &transitions)?;
+    Ok(ValidatedTable {
+        version: raw.version,
+        entry: raw.entry,
+        states,
+        transitions,
+        canonical,
+    })
+}
+
+fn check_identifier(field: &'static str, value: &str) -> Result<(), SpecError> {
+    let valid = !value.is_empty() && value.bytes().all(|byte| IDENTIFIER_BYTES.contains(&byte));
+    if valid {
+        return Ok(());
+    }
+    Err(SpecError::InvalidName {
+        field,
+        value: value.to_string(),
+    })
+}
+
+/// One row per `(from, tool, priority)`.
+///
+/// Two rows for one key mean either the same logical table written twice, which is two hashes for one
+/// table, or two different successors, which means the successor is whatever order the rows happen to be
+/// read in. Both are refused, and refusing them is also what makes the encoder's sort key total, so the
+/// canonical bytes are unique per logical table.
+fn reject_duplicate_and_ambiguous(transitions: &[Transition]) -> Result<(), SpecError> {
+    let mut seen: HashMap<(&str, &str, Option<u32>), &Transition> = HashMap::new();
+    for transition in transitions {
+        let key = transition_key(transition);
+        let Some(previous) = seen.get(&key) else {
+            seen.insert(key, transition);
+            continue;
+        };
+        if *previous == transition {
+            return Err(duplicate_row(transition));
+        }
+        return Err(ambiguous_row(transition));
+    }
+    Ok(())
+}
+
+fn duplicate_row(transition: &Transition) -> SpecError {
+    SpecError::DuplicateTransition {
+        from: transition.from.clone(),
+        tool: transition.tool.clone(),
+        priority: transition.priority,
+    }
+}
+
+fn ambiguous_row(transition: &Transition) -> SpecError {
+    SpecError::AmbiguousTransition {
+        from: transition.from.clone(),
+        tool: transition.tool.clone(),
+        priority: transition.priority,
+    }
+}
+
+fn transition_key(transition: &Transition) -> (&str, &str, Option<u32>) {
+    (
+        transition.from.as_str(),
+        transition.tool.as_str(),
+        transition.priority,
+    )
+}
+
+fn sort_key(transition: &Transition) -> (&str, &str, Option<u32>, &str, Option<&str>) {
+    (
+        transition.from.as_str(),
+        transition.tool.as_str(),
+        transition.priority,
+        transition.to.as_str(),
+        transition.guard.as_deref(),
+    )
+}
+
+/// The canonical encoding of a validated table: the domain tag, then every field length-prefixed and
+/// every collection sorted, so the bytes are a function of the graph rather than of the spelling of the
+/// JSON it arrived in.
+fn encode(
+    version: u8,
+    entry: &str,
+    states: &[State],
+    transitions: &[Transition],
+) -> Result<Vec<u8>, SpecError> {
+    let mut out = Vec::new();
+    out.extend_from_slice(CANONICAL_TAG);
+    out.push(version);
+    push_str(&mut out, entry)?;
+    push_len(&mut out, states.len())?;
     for state in states {
-        push_str(&mut out, &state.id);
+        push_str(&mut out, &state.id)?;
         out.push(u8::from(state.terminal));
         out.push(state.taint.tag());
         out.extend_from_slice(&state.visit_budget.to_le_bytes());
     }
-
-    let mut transitions: Vec<&Transition> = table.transitions.iter().collect();
-    transitions.sort_by(|a, b| {
-        (a.from.as_str(), a.tool.as_str(), a.priority, a.to.as_str(), a.guard.as_deref()).cmp(&(
-            b.from.as_str(),
-            b.tool.as_str(),
-            b.priority,
-            b.to.as_str(),
-            b.guard.as_deref(),
-        ))
-    });
-    out.extend_from_slice(&(transitions.len() as u32).to_le_bytes());
+    push_len(&mut out, transitions.len())?;
     for transition in transitions {
-        push_str(&mut out, &transition.from);
-        push_str(&mut out, &transition.tool);
-        push_str(&mut out, &transition.to);
-        match &transition.guard {
-            Some(guard) => {
-                out.push(1);
-                push_str(&mut out, guard);
-            }
-            None => out.push(0),
-        }
+        push_str(&mut out, &transition.from)?;
+        push_str(&mut out, &transition.tool)?;
+        push_str(&mut out, &transition.to)?;
+        push_optional_str(&mut out, transition.guard.as_deref())?;
         match transition.priority {
             Some(priority) => {
                 out.push(1);
@@ -188,15 +544,51 @@ pub fn canonical_bytes(table: &Table) -> Vec<u8> {
             None => out.push(0),
         }
     }
-    out
+    Ok(out)
 }
 
-fn push_str(out: &mut Vec<u8>, value: &str) {
-    out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+/// A length as four little-endian bytes.
+///
+/// The conversion is fallible rather than an `as u32` cast: a cast would silently truncate, and a
+/// truncated length turns two different tables into one encoding, which is exactly the property the hash
+/// is supposed to have. Validation bounds every length well below the ceiling, so this error is
+/// unreachable for a table that reached this function through [`parse`], and it still exists so the
+/// function cannot lie if that ever stops being true.
+fn push_len(out: &mut Vec<u8>, value: usize) -> Result<(), SpecError> {
+    let width = u32::try_from(value).map_err(|_| SpecError::Unencodable {
+        limit: u32::MAX as usize,
+        actual: value,
+    })?;
+    out.extend_from_slice(&width.to_le_bytes());
+    Ok(())
+}
+
+fn push_str(out: &mut Vec<u8>, value: &str) -> Result<(), SpecError> {
+    push_len(out, value.len())?;
     out.extend_from_slice(value.as_bytes());
+    Ok(())
 }
 
-pub fn table_hash(table: &Table) -> String {
+fn push_optional_str(out: &mut Vec<u8>, value: Option<&str>) -> Result<(), SpecError> {
+    match value {
+        Some(text) => {
+            out.push(1);
+            push_str(out, text)
+        }
+        None => {
+            out.push(0);
+            Ok(())
+        }
+    }
+}
+
+/// The bytes a table hash is taken over. Only a validated table has any.
+pub fn canonical_bytes(table: &ValidatedTable) -> &[u8] {
+    &table.canonical
+}
+
+/// The name of a validated table: `sha256` over its canonical bytes, as lowercase hex.
+pub fn table_hash(table: &ValidatedTable) -> String {
     let digest = Sha256::digest(canonical_bytes(table));
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
