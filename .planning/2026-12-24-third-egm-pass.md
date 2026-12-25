@@ -34,16 +34,20 @@ node scripts/check-planning.mjs    exit 0
 npx slopbuster check              100.0 / 100, floor 90, baseline 100.0, Verdict PASS
 ```
 
+The `spec model`, `planning record` and `slop gate` jobs run on every push to this pull request. The run
+attached to this pull request's head commit is the first execution of the deadlock step under the workflow,
+and it is green. No run number is cited: a rebase changes it, and a stale number is worse than none.
+
 What is not evidenced:
 
-- **The new CI steps ran on this pull request and passed.** Run
-  [51560402337](https://github.com/warsang/SpecFence/actions/runs/51560402337): `planning record` 5s, `slop gate` 7s,
-  `spec model` 10s, all green, which is the first execution of the deadlock step under the workflow.
 - **`everystate` resolves operators in declaration order**, unlike TLA+ as a language: `Done` written before `vars`
   failed with `Unknown operator: 'vars'`, exit 150, on every configuration. The definition order in the module now
   carries that constraint, because the repository forbids the comment that would otherwise record it.
-- **No independent review.** The pass is recorded in `.egm-reports/pr3/` and labelled a single review: no plugin,
-  no reviewer personas, no subagent. Issue #4 stays open for the pass a human has to run.
+- **No independent review.** The pass is recorded in `.egm-reports/pr3/` and labelled a single review. A
+  later pass in this session did use the full plugin with separate reviewer personas and a synthesizer, and
+  that is recorded in the handover rather than here. It is still not an independent review: a reviewer
+  started by the same session that wrote the record is not independent of it. Issue #4 stays open for the
+  pass a human has to run.
 
 ## Diagram
 
@@ -82,4 +86,20 @@ interface to drive and no flow to record.
 
 Still open. The three approved decisions are recorded in the record's `## Diagram` with the date and the validator.
 The fourth is rejected and its revision is not approved, so no code may depend on it; the question went back to the
-user and is unanswered. The review loop's after-code half has not started, because there is no product code.
+user and is unanswered. This change adds no product code, so the after-code half of the loop does not apply to it; the crate that landed in #27 carries its own record.
+
+### Sweep answers (rule 7)
+
+- `version` in seven files — not a concept. Each is a document field the exercising test must name; the
+  one real constant is the pin version, validated by its loader test.
+- `bytes` in six files — not a concept. The canonical encoder and the digest constructors are the API,
+  and `cargo test` proves the two hashes share one encoder.
+- `limit` in four files — owned by the cap constants in `src/spec.rs`, asserted by the boundary tests that
+  push one byte past each.
+- `state` and `status` — the table approach a test walks, and a script exit code; neither carries a unit.
+- mutation, fuzz, chaos lanes — the signal is the policy scripts under `scripts/`, each covered by its own
+  `*.test.mjs`; the lanes stay unclassified until the monitor exists (#20).
+- dst — no signal: nothing here owns a clock, a scheduler or the network.
+- model — the TLA+ model is gated by all five `model:*` scripts in CI, so a regression fails a job.
+- inventory — owned by the required-section list plus the five model configurations; a missing member
+  fails `check-planning.mjs` or the `spec model` job.

@@ -1,4 +1,4 @@
-# EGM review of the change itself — PR #3
+# EGM review of the change itself — PR #28
 
 Run before the pull request was opened, over the diff rather than over the design it came from, as `AGENTS.md`
 requires. One reviewer, this session's context: not independent, and not a Goldfish review, for the same three
