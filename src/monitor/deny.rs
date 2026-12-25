@@ -1,0 +1,162 @@
+//! The closed vocabulary a refused call is spelled with.
+//!
+//! Nothing in this module carries a string a caller supplied. A [`Deny`] is what the worker is told when
+//! the monitor will not execute its call, and a [`Refusal`] is what it is told when the monitor will not
+//! even read it. Both are enums with no free-text variant, no `#[non_exhaustive]` and no `Default`, so a
+//! consumer that matches every variant keeps matching every variant, and there is no "unknown" arm to fall
+//! into: adding a member is a breaking change here rather than a string that arrives at a worker.
+
+use std::fmt;
+
+/// Every way a decided call is refused.
+///
+/// The codes are the wire format. A worker gets `{"reply":"DENIED","code":"TRANSITION_DENIED"}` and never a
+/// sentence, a state name or an argument, because all three would be a channel from the table back to the
+/// thing it constrains.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Deny {
+    /// The pair the call named has no transition, or the guard list admits none, or the state is terminal.
+    /// One code for all three on purpose: telling a worker which of them it hit is a lookup oracle over the
+    /// table it is being confined to.
+    TransitionDenied,
+    /// The session has been in its current state longer than the state's deadline allows.
+    StateTimeout,
+    /// The state has been entered as many times as its visit budget allows.
+    BudgetExhausted,
+    /// The arguments did not decode, were not an object, or were larger than the monitor will canonicalise.
+    ArgumentInvalid,
+    /// The pin does not hold the tool the table routes, or holds it with a label that denies it, or the
+    /// monitor holds no credential for it. The monitor is the only egress, so a tool it cannot reach is a
+    /// tool the session cannot run.
+    CatalogMismatch,
+    /// The monitor could not decide: a guard panicked, a decision could not be logged, or an invariant
+    /// that only a bug can break did not hold. Never a fallthrough to a default.
+    InternalDeny,
+}
+
+impl Deny {
+    /// Every variant, in the order [`Deny::index`] names them.
+    pub const ALL: [Deny; 6] = [
+        Deny::TransitionDenied,
+        Deny::StateTimeout,
+        Deny::BudgetExhausted,
+        Deny::ArgumentInvalid,
+        Deny::CatalogMismatch,
+        Deny::InternalDeny,
+    ];
+
+    /// The stable code string. The match has no wildcard arm, so a new variant fails to compile here
+    /// before it can reach a worker without a code.
+    pub fn code(self) -> &'static str {
+        match self {
+            Deny::TransitionDenied => "TRANSITION_DENIED",
+            Deny::StateTimeout => "STATE_TIMEOUT",
+            Deny::BudgetExhausted => "BUDGET_EXHAUSTED",
+            Deny::ArgumentInvalid => "ARGUMENT_INVALID",
+            Deny::CatalogMismatch => "CATALOG_MISMATCH",
+            Deny::InternalDeny => "INTERNAL_DENY",
+        }
+    }
+
+    /// The position this variant occupies in [`Deny::ALL`].
+    ///
+    /// A test cannot enumerate an enum with the compiler's help except through a match, and a match that
+    /// lists every variant is exactly what keeps `ALL` honest: adding a variant fails to compile here
+    /// rather than leaving the new arm out of the array a test walks.
+    #[cfg(test)]
+    fn index(self) -> usize {
+        match self {
+            Deny::TransitionDenied => 0,
+            Deny::StateTimeout => 1,
+            Deny::BudgetExhausted => 2,
+            Deny::ArgumentInvalid => 3,
+            Deny::CatalogMismatch => 4,
+            Deny::InternalDeny => 5,
+        }
+    }
+}
+
+impl fmt::Display for Deny {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+/// Every way a frame is refused before any decision is taken about it.
+///
+/// This is separate from [`Deny`] because a refusal is not a decision about a call: the monitor never read
+/// one. Both are logged, because a worker that cannot authenticate is the first thing an operator wants to
+/// see in the trail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Refusal {
+    /// The frame carried no `token` field at all.
+    NoToken,
+    /// The frame carried a token no open session holds.
+    WrongToken,
+    /// The token named a session that has been ended.
+    EndedSession,
+    /// The frame was not a frame: not JSON, an unknown field, or larger than the monitor will parse.
+    MalformedFrame,
+}
+
+impl Refusal {
+    /// Every variant, in the order [`Refusal::index`] names them.
+    pub const ALL: [Refusal; 4] = [
+        Refusal::NoToken,
+        Refusal::WrongToken,
+        Refusal::EndedSession,
+        Refusal::MalformedFrame,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Refusal::NoToken => "SESSION_NO_TOKEN",
+            Refusal::WrongToken => "SESSION_WRONG_TOKEN",
+            Refusal::EndedSession => "SESSION_ENDED",
+            Refusal::MalformedFrame => "SESSION_MALFORMED",
+        }
+    }
+
+    #[cfg(test)]
+    fn index(self) -> usize {
+        match self {
+            Refusal::NoToken => 0,
+            Refusal::WrongToken => 1,
+            Refusal::EndedSession => 2,
+            Refusal::MalformedFrame => 3,
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Deny, Refusal};
+
+    #[test]
+    fn deny_all_names_every_variant() {
+        for (position, deny) in Deny::ALL.iter().enumerate() {
+            assert_eq!(deny.index(), position, "{} is out of order", deny.code());
+        }
+        let mut codes: Vec<&str> = Deny::ALL.iter().map(|deny| deny.code()).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), Deny::ALL.len(), "two variants share a code");
+    }
+
+    #[test]
+    fn refusal_all_names_every_variant() {
+        for (position, refusal) in Refusal::ALL.iter().enumerate() {
+            assert_eq!(refusal.index(), position, "{} is out of order", refusal.code());
+        }
+        let mut codes: Vec<&str> = Refusal::ALL.iter().map(|refusal| refusal.code()).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), Refusal::ALL.len(), "two variants share a code");
+    }
+}

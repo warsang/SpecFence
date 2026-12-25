@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "entry": "start",
+  "states": [
+    {"id": "start", "terminal": false, "taint": "pure", "visit_budget": 8},
+    {"id": "read", "terminal": false, "taint": "source", "visit_budget": 1},
+    {"id": "approval", "terminal": false, "taint": "approval", "visit_budget": 4},
+    {"id": "send", "terminal": false, "taint": "sink", "visit_budget": 4},
+    {"id": "done", "terminal": true, "taint": "pure", "visit_budget": 1}
+  ],
+  "transitions": [
+    {"from": "start", "tool": "fs.read", "to": "read", "priority": 1},
+    {"from": "start", "tool": "fs.read", "to": "done", "priority": 0},
+    {"from": "read", "tool": "fs.write", "to": "approval"},
+    {"from": "approval", "tool": "fs.write", "to": "approval"},
+    {"from": "approval", "tool": "fs.read", "to": "send"},
+    {"from": "send", "tool": "fs.write", "to": "done"}
+  ]
+}

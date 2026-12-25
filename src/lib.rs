@@ -4,6 +4,7 @@ mod canonical;
 pub mod catalog;
 pub mod compiler;
 pub mod lock;
+pub mod monitor;
 #[cfg(feature = "pin-emit")]
 pub mod pin_emit;
 pub mod relock;
