@@ -34,8 +34,14 @@ const TABLE_KEYS: [&str; 4] = ["version", "entry", "states", "transitions"];
 const STATE_KEYS: [&str; 4] = ["id", "terminal", "taint", "visit_budget"];
 const TRANSITION_KEYS: [&str; 5] = ["from", "tool", "to", "guard", "priority"];
 
-/// The taint a state carries. Labels live in the catalog, never in the plan, so a table can only name one
-/// of these four.
+/// What a node in the frozen table does with untrusted data.
+///
+/// `Approval` is a node kind, not a tool capability. It is a value here because the frozen table names
+/// nodes and a node that gates everything after it on a human approval has to be one of them; a tool
+/// carries no approval bit, and the tool vocabulary is `catalog::ToolLabels`, whose two bits say only
+/// what a call reads and what it carries out. A tool that both does the reading and carries the bytes
+/// out cannot be mediated by adding an `Approval` node, because there is no point inside a single call
+/// at which to place it: that case is `catalog::Verdict::Deny`.
 ///
 /// ```
 /// let taint: specfence::spec::Taint = serde_json::from_str("\"source\"").expect("a snake_case name");
@@ -589,6 +595,5 @@ pub fn canonical_bytes(table: &ValidatedTable) -> &[u8] {
 
 /// The name of a validated table: `sha256` over its canonical bytes, as lowercase hex.
 pub fn table_hash(table: &ValidatedTable) -> String {
-    let digest = Sha256::digest(canonical_bytes(table));
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex(&Sha256::digest(canonical_bytes(table)))
 }
