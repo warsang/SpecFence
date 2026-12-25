@@ -2,6 +2,7 @@
 
 mod canonical;
 pub mod catalog;
+pub mod compiler;
 pub mod lock;
 #[cfg(feature = "pin-emit")]
 pub mod pin_emit;
