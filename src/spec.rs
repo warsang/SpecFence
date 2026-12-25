@@ -159,7 +159,7 @@ impl Transition {
 /// ```
 /// let json = r#"{"version": 1, "entry": "start", "states": [
 ///   {"id": "start", "terminal": true, "taint": "pure", "visit_budget": 1}], "transitions": []}"#;
-/// let table = specfence::spec::parse(json).expect("a valid table");
+/// let table = specfence::spec::parse(json).expect("the table parses");
 /// assert_eq!(table.entry(), "start");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -3,7 +3,7 @@ use specfence::catalog::{
     Verdict,
 };
 
-mod support;
+pub mod support;
 
 use support::{
     descriptor, digest_of, entry, filesystem_pack, pack, packs, packs_of, ARTIFACT_FS,

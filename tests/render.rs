@@ -242,7 +242,7 @@ fn taint_is_set_by_the_node_that_is_entered_and_by_the_entry() {
 
 #[test]
 fn a_table_with_no_rows_and_no_terminal_renders_a_next_that_never_happens() {
-    let table = spec::parse(NO_ROWS).expect("a valid table");
+    let table = spec::parse(NO_ROWS).expect("the no-rows fixture parses");
     let rendered = render::render(&table, "no_rows").expect("renders");
     assert!(rendered.source().contains("\nNext ==\n  FALSE\n"));
     assert!(rendered.source().contains("\n  <>[](node \\in {})\n"));

@@ -1,5 +1,7 @@
 use crate::canonical::{collapse, push_str};
-use crate::catalog::{ArtifactDigest, LabelledTool, Provenance, ToolDescriptor, ToolLabels};
+use crate::catalog::{
+    ArtifactDigest, LabelledTool, Provenance, ToolDescriptor, ToolLabels, CATALOG_MISMATCH,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
@@ -225,7 +227,7 @@ pub enum LockError {
 
 impl LockError {
     pub fn code(&self) -> &'static str {
-        "CATALOG_MISMATCH"
+        CATALOG_MISMATCH
     }
 
     pub fn tool(&self) -> &str {

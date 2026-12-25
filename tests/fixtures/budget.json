@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "entry": "start",
+  "states": [
+    {"id": "start", "terminal": false, "taint": "pure", "visit_budget": 8},
+    {"id": "spin", "terminal": false, "taint": "pure", "visit_budget": 1}
+  ],
+  "transitions": [
+    {"from": "start", "tool": "fs.read", "to": "spin"},
+    {"from": "spin", "tool": "fs.write", "to": "start"}
+  ]
+}

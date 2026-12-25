@@ -1,0 +1,4 @@
+{"version":1,"entry":"end","states":[
+  {"id":"end","terminal":true,"taint":"pure","visit_budget":4},
+  {"id":"next","terminal":true,"taint":"pure","visit_budget":1}],
+  "transitions":[{"from":"end","tool":"fs.read","to":"next"}]}
