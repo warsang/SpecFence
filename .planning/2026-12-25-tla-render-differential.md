@@ -96,6 +96,20 @@ Every line below is a command that was run in this worktree on 2026-12-25 with `
   `node_modules/everystate` is absent there and the two tests that need it report `not run`. Nothing in this
   branch changes that, because `package.json` and the workflow are outside its scope.
 
+### Re-verified after the rebase
+
+The branch was rebased onto `375c0bb`, where main had already landed #34, #35 and #36. Everything above is
+what was measured when the record was written; this is the same tree after the rebase, re-run 2026-12-25:
+
+- `cargo test --all-features`: 123 passing, 0 failing, per-suite counts under `## Closing`.
+- `cargo clippy --all-targets --all-features -- -D warnings`: exit 0.
+- `node scripts/check-planning.mjs` (`planning: protocols present, every record has its six sections`),
+  `node scripts/check-dependencies.mjs` (`22 resolved packages, every one on the reviewed allowlist`),
+  `node scripts/check-msrv.mjs` (`Cargo.toml declares 1.88.0 and CI installs that same toolchain`) and
+  `npm test` (`tests 46`, `pass 46`, `fail 0`): all exit 0.
+- Gate: `rm -rf .desloppify && ./node_modules/.bin/slopbuster check --no-adapters` reads `slop pass 1.000`.
+  The verbatim line is under `## Closing`.
+
 ## Diagram
 
 - validated by: not yet. The maintainer validates this diagram; silence is not approval.
@@ -179,12 +193,18 @@ else before this is merged.
 
 The gate sequence against this tree, run on 2026-12-25:
 
-- `cargo test`: 87 passed (22 catalog, 19 lock, 16 render, 26 spec, 4 doctests).
+- `cargo test --all-features`: 123 passed (22 catalog, 25 lock, 7 relock, 16 render, 20 shadow,
+  26 spec, 7 doctests, 0 failing). `relock` and `shadow` arrived with main (#35, #36) after this branch
+  was cut, which is why this line is longer than the one under `## Evidence`.
 - `cargo clippy --all-targets -- -D warnings`: exit 0.
 - `node scripts/check-planning.mjs`, `node scripts/check-dependencies.mjs`, `node scripts/check-msrv.mjs`:
   exit 0. `npm test`: 46 passed.
-- `rm -rf .desloppify && ./node_modules/.bin/slopbuster check`: 100.0 / 100, floor 90, baseline 100.0,
-  verdict PASS.
+- `rm -rf .desloppify && ./node_modules/.bin/slopbuster check --no-adapters`: `slop pass 1.000  0
+  findings, 0 errors`, `SlopBuster score  100.0 / 100   floor 90   baseline 100.0`, `No new findings.`,
+  `Verdict  PASS`. The bare `slopbuster check` with adapters enabled stalls in this environment on its
+  `desloppify` python lane, so the adapter-free run is the local gate here and CI's `slop gate` job is the
+  authoritative one: every adapter there skips for lack of a marker and only slop, cargo-clippy and node-test
+  score.
 - The differential corpus: eleven charts, eleven agreements, `not run` in CI's `rust` job because
   `node_modules` is not installed there.
 
