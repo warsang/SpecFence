@@ -11,7 +11,9 @@ const PROTOCOLS = [
   '.agents/agents/synthesizer.md',
 ];
 
-const OPEN_MARKERS = [/not yet run/i, /not run\b/i, /no code exists/i, /still open/i, /pending/i];
+const OPEN_MARKERS = [/not yet run/i, /not run\b/i, /still open/i, /pending/i];
+
+const NO_CODE_MARKERS = [/no code exists/i, /no code written/i, /crates are not written/i];
 
 function splitSections(markdown) {
   const sections = new Map();
@@ -34,7 +36,15 @@ function fenceCount(text) {
   return (text.match(/```mermaid\b/g) ?? []).length;
 }
 
-function checkRecord(name, markdown) {
+function rustSources(root) {
+  const source = join(root, 'src');
+  if (!existsSync(source) || !statSync(source).isDirectory()) return [];
+  return readdirSync(source)
+    .filter((entry) => entry.endsWith('.rs'))
+    .sort();
+}
+
+function checkRecord(name, markdown, sources) {
   const problems = [];
   const sections = splitSections(markdown);
   const byLower = new Map([...sections.keys()].map((key) => [key.toLowerCase(), key]));
@@ -51,7 +61,17 @@ function checkRecord(name, markdown) {
   const diagram = get('Diagram');
   const walkthrough = get('Walkthrough');
   const scale = get('Ceiling and trigger');
-  const isClosed = !OPEN_MARKERS.some((marker) => marker.test(closing));
+  if (sources.length > 0) {
+    const claims = NO_CODE_MARKERS.filter((marker) => marker.test(markdown));
+    if (claims.length > 0) {
+      problems.push(
+        `${name}: says ${claims.map((marker) => `"${marker.source}"`).join(', ')} while src/ holds ${sources.length} Rust source file(s) (${sources.join(', ')}); a record must describe the code that exists`,
+      );
+    }
+  }
+  const isClosed =
+    !NO_CODE_MARKERS.some((marker) => marker.test(closing)) &&
+    !OPEN_MARKERS.some((marker) => marker.test(closing));
 
   if (fenceCount(diagram) < 1) {
     problems.push(`${name}: "## Diagram" has no fenced mermaid block`);
@@ -99,6 +119,7 @@ function main(root) {
   }
 
   const planning = join(root, '.planning');
+  const sources = rustSources(root);
   if (!existsSync(planning) || !statSync(planning).isDirectory()) {
     problems.push('no .planning directory');
   } else {
@@ -109,7 +130,7 @@ function main(root) {
       problems.push('no planning record in .planning');
     }
     for (const record of records) {
-      problems.push(...checkRecord(record, readFileSync(join(planning, record), 'utf8')));
+      problems.push(...checkRecord(record, readFileSync(join(planning, record), 'utf8'), sources));
     }
   }
 
