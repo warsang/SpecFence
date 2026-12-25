@@ -6,6 +6,7 @@ pub mod lock;
 #[cfg(feature = "pin-emit")]
 pub mod pin_emit;
 pub mod relock;
+pub mod render;
 pub mod shadow;
 pub mod spec;
 

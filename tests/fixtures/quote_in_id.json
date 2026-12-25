@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "entry": "a\"b",
+  "states": [
+    {"id": "a\"b", "terminal": true, "taint": "pure", "visit_budget": 1}
+  ],
+  "transitions": []
+}

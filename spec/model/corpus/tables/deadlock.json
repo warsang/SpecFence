@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "entry": "start",
+  "states": [
+    {"id": "start", "terminal": false, "taint": "pure", "visit_budget": 1},
+    {"id": "trap", "terminal": false, "taint": "pure", "visit_budget": 1}
+  ],
+  "transitions": [
+    {"from": "start", "tool": "run.trip", "to": "trap"}
+  ]
+}
