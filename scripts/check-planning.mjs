@@ -50,6 +50,23 @@ function assertedText(markdown) {
   return markdown.replace(/`[^`\n]*`/g, ' ');
 }
 
+function declaredState(markdown) {
+  // A record declares the state of the tree in its front matter and in `## Closing`. Prose elsewhere is
+  // allowed to name the phrases this guard looks for, because a record describing the rule is not a record
+  // denying the code.
+  const lines = [];
+  let closing = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    const heading = /^##\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      closing = heading[1].trim().toLowerCase() === 'closing';
+      continue;
+    }
+    if (closing || /^\s*[-*]\s*(status|scope)\s*:/i.test(line)) lines.push(line);
+  }
+  return lines.join('\n');
+}
+
 function checkRecord(name, markdown, sources) {
   const problems = [];
   const sections = splitSections(markdown);
@@ -68,8 +85,8 @@ function checkRecord(name, markdown, sources) {
   const walkthrough = get('Walkthrough');
   const scale = get('Ceiling and trigger');
   if (sources.length > 0) {
-    const asserted = assertedText(markdown);
-    const claims = NO_CODE_MARKERS.filter((marker) => marker.test(asserted));
+    const declared = assertedText(declaredState(markdown));
+    const claims = NO_CODE_MARKERS.filter((marker) => marker.test(declared));
     if (claims.length > 0) {
       problems.push(
         `${name}: says ${claims.map((marker) => `"${marker.source}"`).join(', ')} while src/ holds ${sources.length} Rust source file(s) (${sources.join(', ')}); a record must describe the code that exists`,

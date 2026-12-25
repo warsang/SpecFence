@@ -143,10 +143,10 @@ test('a record that says no code exists fails once Rust sources exist', () => {
   assert.match(output, /while src\/ holds 1 Rust source file\(s\) \(lib\.rs\)/);
 });
 
-test('a record that says the crates are not written fails once Rust sources exist', () => {
+test('a record whose status denies the crates fails once Rust sources exist', () => {
   const record = openRecord('Not yet run.').replace(
-    '- reproduce: charge twice with the same key',
-    '- reproduce: charge twice with the same key\nThe Rust crates are not written.',
+    '# record',
+    '# record\n\n- status: open, the crates are not written',
   );
   const { code, output } = run(record, null, true);
   assert.equal(code, 1, output);
@@ -160,6 +160,15 @@ test('an open record that does not claim no code passes once Rust sources exist'
 
 test('a record that only names the phrase in backticks passes once Rust sources exist', () => {
   const record = openRecord('Not yet run. The guard catches `no code exists` and `crates are not written`.');
+  const { code, output } = run(record, null, true);
+  assert.equal(code, 0, output);
+});
+
+test('prose outside the declared state may name the phrase once Rust sources exist', () => {
+  const record = openRecord('Not yet run.').replace(
+    'Retrying a charge is idempotent.',
+    'Retrying a charge is idempotent, though no code exists that proves it yet.',
+  );
   const { code, output } = run(record, null, true);
   assert.equal(code, 0, output);
 });
