@@ -32,38 +32,7 @@ pub const CANONICAL_TAG: &[u8] = b"specfence.table.v1\0";
 /// is still refused, because `done` and `done.` would be two names a reader cannot tell apart.
 const IDENTIFIER_BYTES: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_.-";
 
-/// What a node in the frozen table does with untrusted data.
-///
-/// `Approval` is a node kind, not a tool capability. It is a value here because the frozen table names
-/// nodes and a node that gates everything after it on a human approval has to be one of them; a tool
-/// carries no approval bit, and the tool vocabulary is `catalog::ToolLabels`, whose two bits say only
-/// what a call reads and what it carries out. A tool that both does the reading and carries the bytes
-/// out cannot be mediated by adding an `Approval` node, because there is no point inside a single call
-/// at which to place it: that case is `catalog::Verdict::Deny`.
-///
-/// ```
-/// let taint: specfence::spec::Taint = serde_json::from_str("\"source\"").expect("a snake_case name");
-/// assert_eq!(taint, specfence::spec::Taint::Source);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Taint {
-    Pure,
-    Source,
-    Sink,
-    Approval,
-}
-
-impl Taint {
-    fn tag(self) -> u8 {
-        match self {
-            Taint::Pure => 0,
-            Taint::Source => 1,
-            Taint::Sink => 2,
-            Taint::Approval => 3,
-        }
-    }
-}
+pub use crate::taint::Taint;
 
 /// A state of a validated table. Its fields are private because a state is only ever part of a table that
 /// passed validation, and a public field would be a way to edit the table behind the hash.

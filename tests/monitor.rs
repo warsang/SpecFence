@@ -7,6 +7,7 @@
 pub mod support;
 
 use serde_json::{json, Value};
+use specfence::verifier;
 use specfence::lock::Lock;
 use specfence::monitor::{
     verify, ApprovalId, BreakReason, Clock, Config, Credential, Deny, Guards, Limits, MemorySink,
@@ -253,9 +254,9 @@ fn a_panicking_guard_denies_and_the_monitor_stays_up() {
 #[test]
 fn the_closed_enums_keep_their_codes() {
     let denies = [
-        (Deny::TransitionDenied, "TRANSITION_DENIED"),
+        (Deny::TransitionDenied, verifier::TRANSITION_DENIED),
         (Deny::StateTimeout, "STATE_TIMEOUT"),
-        (Deny::BudgetExhausted, "BUDGET_EXHAUSTED"),
+        (Deny::BudgetExhausted, verifier::BUDGET_EXHAUSTED),
         (Deny::ArgumentInvalid, "ARGUMENT_INVALID"),
         (Deny::CatalogMismatch, "CATALOG_MISMATCH"),
         (Deny::InternalDeny, "INTERNAL_DENY"),

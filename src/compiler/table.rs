@@ -174,15 +174,23 @@ fn taint_of(tool: &str, labels: ToolLabels) -> Result<Taint, CompileError> {
 fn derive<'a>(rows: &[Row<'a>]) -> Result<HashMap<&'a str, Taint>, CompileError> {
     let mut taints: HashMap<&str, Taint> = HashMap::with_capacity(rows.len());
     for row in rows {
-        let state = row.step.to_state();
-        if taints.get(state).is_some_and(|known| *known != row.taint) {
-            return Err(CompileError::AmbiguousTaint {
-                state: state.to_string(),
-            });
-        }
-        taints.entry(state).or_insert(row.taint);
+        let merged = merge(taints.get(row.step.to_state()).copied(), row)?;
+        taints.insert(row.step.to_state(), merged);
     }
     Ok(taints)
+}
+
+/// The taint a state carries once this row has arrived in it: the row's own taint the first time, and the
+/// combination rule's answer every time after, which is a refusal unless both sides agree.
+fn merge(known: Option<Taint>, row: &Row<'_>) -> Result<Taint, CompileError> {
+    let Some(known) = known else {
+        return Ok(row.taint);
+    };
+    known
+        .join(row.taint)
+        .ok_or_else(|| CompileError::AmbiguousTaint {
+            state: row.step.to_state().to_string(),
+        })
 }
 
 /// The table as it is written. The field names and their order are `spec`'s serialisation of a

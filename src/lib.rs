@@ -12,6 +12,7 @@ pub mod relock;
 pub mod render;
 pub mod shadow;
 pub mod spec;
+pub mod taint;
 pub mod verifier;
 
 /// Lowercase hex, the one place bytes become a name. Every digest in this crate goes through here, so a

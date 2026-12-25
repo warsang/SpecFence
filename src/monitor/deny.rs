@@ -48,11 +48,16 @@ impl Deny {
 
     /// The stable code string. The match has no wildcard arm, so a new variant fails to compile here
     /// before it can reach a worker without a code.
+    ///
+    /// Two of these are the verifier's own constants rather than a second spelling of the same word:
+    /// a pair the table does not hold and a budget that runs out are one condition seen from the
+    /// verifier's side and from the monitor's, and a session that reports one code for it cannot
+    /// disagree with the check that refused it.
     pub fn code(self) -> &'static str {
         match self {
-            Deny::TransitionDenied => "TRANSITION_DENIED",
+            Deny::TransitionDenied => crate::verifier::TRANSITION_DENIED,
             Deny::StateTimeout => "STATE_TIMEOUT",
-            Deny::BudgetExhausted => "BUDGET_EXHAUSTED",
+            Deny::BudgetExhausted => crate::verifier::BUDGET_EXHAUSTED,
             Deny::ArgumentInvalid => "ARGUMENT_INVALID",
             Deny::CatalogMismatch => CATALOG_MISMATCH,
             Deny::InternalDeny => "INTERNAL_DENY",
