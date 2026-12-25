@@ -6,6 +6,7 @@ pub mod lock;
 #[cfg(feature = "pin-emit")]
 pub mod pin_emit;
 pub mod relock;
+pub mod shadow;
 pub mod spec;
 
 /// Lowercase hex, the one place bytes become a name. Every digest in this crate goes through here, so a
