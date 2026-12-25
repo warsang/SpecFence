@@ -8,7 +8,7 @@
 
 A **plan is compiled once into an execution envelope**, the envelope is verified before the worker starts,<br/>and a deterministic monitor that holds no model and no network enforces it afterwards.
 
-One slice implemented · nine modules in one crate · five TLA+ configurations · four checks in CI<br/>
+One slice implemented · twelve modules in one crate · five TLA+ configurations · four checks in CI<br/>
 SlopBuster quality gate · vendored review protocols · Node 22.18 or newer · Rust 1.88
 
 **The slice runs end to end in process.** A plan is parsed into a bounded form and joined to a pinned
@@ -58,7 +58,7 @@ checked before the worker starts, and enforced afterwards by a monitor that cont
 
 | | Today |
 | --- | --- |
-| Rust crate | one crate, `specfence`: `spec`, `catalog`, `lock`, `relock`, `verifier`, `monitor`, `compiler`, `render` and `shadow` |
+| Rust crate | one crate, `specfence`: `spec`, `taint`, `catalog`, `lock`, `relock`, `verifier`, `monitor`, `compiler`, `render` and `shadow` |
 | A session | a plan compiles to a frozen table, the verifier checks it in process, the monitor executes it and writes the audit entry before the call |
 | Labels | the catalog owns two capability bits per tool; a call that both reads untrusted bytes and carries data out is denied, because no approval node fits inside one call |
 | Architecture | under review, not settled: the record's `## Closing` still lists the two decisions it cannot answer itself |
@@ -139,7 +139,7 @@ protocol text, not the full plugin, and the record says which it got.
 | `.egm-reports/` | the EGM review report recorded for each pull request |
 | `docs/` | the backlog order, and the reviews kept outside the records |
 | `spec/model/` | the TLA+ model and its five configurations: safe, unsafe, dual, fenced and the deadlock trap, plus the rendered corpus |
-| `src/` | the crate: the table and its hash, the catalog, the verifier, the monitor, the compiler, the renderer and the shadow pass |
+| `src/` | the crate: the table and its hash, the taint vocabulary, the catalog, the pin, the verifier, the monitor, the compiler, the renderer and the shadow pass |
 | `tests/` | the crate's integration tests, including the pinned table hash and the corpus |
 | `scripts/` | the planning, waiver, MSRV and dependency checks, each with its tests |
 | `assets/` | the logo |
