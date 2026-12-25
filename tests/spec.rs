@@ -14,7 +14,7 @@ const REVERSED: &str = include_str!("fixtures/reversed.json");
 const GOLDEN_HASH: &str = "52cf9c5fd26e9ce750f9de61786993adefd0341ab974cb56382448b779656661";
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    specfence::hex(bytes)
 }
 
 #[test]

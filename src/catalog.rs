@@ -67,7 +67,7 @@ impl ArtifactDigest {
     pub fn of_bytes(bytes: &[u8]) -> Self {
         let digest = Sha256::digest(bytes);
         ArtifactDigest {
-            hex: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+            hex: crate::hex(&digest),
         }
     }
 

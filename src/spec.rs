@@ -595,6 +595,5 @@ pub fn canonical_bytes(table: &ValidatedTable) -> &[u8] {
 
 /// The name of a validated table: `sha256` over its canonical bytes, as lowercase hex.
 pub fn table_hash(table: &ValidatedTable) -> String {
-    let digest = Sha256::digest(canonical_bytes(table));
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex(&Sha256::digest(canonical_bytes(table)))
 }
