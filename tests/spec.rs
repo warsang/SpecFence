@@ -2,6 +2,10 @@ use sha2::{Digest, Sha256};
 use specfence::spec::{self, SpecError, Taint};
 use std::collections::HashMap;
 
+mod tools;
+
+use tools::{READ_EMAIL, REQUEST_APPROVAL, SEND_EMAIL};
+
 const SAFE: &str = include_str!("fixtures/safe.json");
 
 const REORDERED: &str = include_str!("fixtures/reordered.json");
@@ -88,10 +92,10 @@ fn states_and_transitions_are_stored_in_canonical_order() {
     assert_eq!(
         rows,
         [
-            ("approval", "send_email"),
-            ("read", "request_approval"),
+            ("approval", SEND_EMAIL),
+            ("read", REQUEST_APPROVAL),
             ("send", "finish"),
-            ("start", "read_email"),
+            ("start", READ_EMAIL),
         ]
     );
 }
@@ -250,7 +254,7 @@ fn two_successors_for_one_state_and_tool_are_rejected() {
             priority,
         }) => {
             assert_eq!(from, "start");
-            assert_eq!(tool, "read_email");
+            assert_eq!(tool, READ_EMAIL);
             assert_eq!(priority, None);
         }
         other => panic!("expected an ambiguous-transition rejection, got {other:?}"),
@@ -271,7 +275,7 @@ fn an_identical_row_written_twice_is_rejected() {
             priority,
         }) => {
             assert_eq!(from, "start");
-            assert_eq!(tool, "read_email");
+            assert_eq!(tool, READ_EMAIL);
             assert_eq!(priority, None);
         }
         other => panic!("expected a duplicate-transition rejection, got {other:?}"),
@@ -288,7 +292,7 @@ fn one_successor_and_two_guards_is_rejected() {
     match spec::parse(&guarded) {
         Err(SpecError::AmbiguousTransition { from, tool, .. }) => {
             assert_eq!(from, "start");
-            assert_eq!(tool, "read_email");
+            assert_eq!(tool, READ_EMAIL);
         }
         other => panic!("expected an ambiguous-transition rejection, got {other:?}"),
     }

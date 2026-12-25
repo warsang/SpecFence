@@ -7,6 +7,7 @@
 //! and no constructor of its own.
 
 use crate::canonical::{push_len as encode_len, push_str as encode_str, LengthOverflow};
+use crate::keys::{STATE_KEYS, TABLE_KEYS, TRANSITION_KEYS};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -30,10 +31,6 @@ pub const CANONICAL_TAG: &[u8] = b"specfence.table.v1\0";
 /// are here because real tools carry them (`fs.read_text`, `gmail-send`); a leading or trailing separator
 /// is still refused, because `done` and `done.` would be two names a reader cannot tell apart.
 const IDENTIFIER_BYTES: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_.-";
-
-const TABLE_KEYS: [&str; 4] = ["version", "entry", "states", "transitions"];
-const STATE_KEYS: [&str; 4] = ["id", "terminal", "taint", "visit_budget"];
-const TRANSITION_KEYS: [&str; 5] = ["from", "tool", "to", "guard", "priority"];
 
 /// What a node in the frozen table does with untrusted data.
 ///

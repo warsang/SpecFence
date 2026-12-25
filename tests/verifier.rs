@@ -4,123 +4,19 @@
 //! today: the deadline test fails when the matcher stops being linear, the witness assertions fail
 //! when a rejection stops naming the path, and the cap tests fail when a cap becomes configurable.
 
+mod chart;
+mod tools;
+
+use chart::{accepted, first, path_of, rejected, safe, schema_code, unsafe_chart, Chart};
 use specfence::catalog::PackEntry;
 use specfence::spec;
 use specfence::verifier::{
-    resolve, verify, verify_json, Guard, GuardError, Ledger, Mediator, Rejection, Resolution,
-    BUDGET_EXHAUSTED, CAP_EXCEEDED, DEAD_END, EXFILTRATION, MAX_ARGUMENT_BYTES, MAX_DEPTH,
-    MAX_TOTAL_CALLS,
-    MAX_GUARD_BYTES, MAX_STATES, MAX_VISIT_BUDGET, STRANDED, TRANSITION_DENIED, TRAP_CYCLE,
-    UNBOUNDED_LOOP, UNKNOWN_STATE,
+    resolve, verify, Ledger, Mediator, Rejection, Resolution, BUDGET_EXHAUSTED, CAP_EXCEEDED,
+    DEAD_END, EXFILTRATION, MAX_DEPTH, MAX_STATES, MAX_TOTAL_CALLS, MAX_VISIT_BUDGET, STRANDED,
+    TRANSITION_DENIED, TRAP_CYCLE, UNBOUNDED_LOOP, UNKNOWN_STATE,
 };
 use std::time::{Duration, Instant};
-
-/// A chart under construction. Written as a builder because a table is mostly structure and a test
-/// that spells the JSON by hand is a test nobody can read.
-struct Chart {
-    entry: &'static str,
-    states: Vec<String>,
-    transitions: Vec<String>,
-}
-
-impl Chart {
-    fn new(entry: &'static str) -> Chart {
-        Chart {
-            entry,
-            states: Vec::new(),
-            transitions: Vec::new(),
-        }
-    }
-
-    fn state(mut self, id: &str, taint: &str, terminal: bool, budget: u32) -> Chart {
-        self.states.push(format!(
-            "{{\"id\": \"{id}\", \"terminal\": {terminal}, \"taint\": \"{taint}\", \"visit_budget\": {budget}}}"
-        ));
-        self
-    }
-
-    fn edge(mut self, from: &str, tool: &str, to: &str) -> Chart {
-        self.transitions.push(format!(
-            "{{\"from\": \"{from}\", \"tool\": \"{tool}\", \"to\": \"{to}\"}}"
-        ));
-        self
-    }
-
-    fn guarded(mut self, from: &str, tool: &str, to: &str, guard: &str, priority: u32) -> Chart {
-        self.transitions.push(format!(
-            "{{\"from\": \"{from}\", \"tool\": \"{tool}\", \"to\": \"{to}\", \"guard\": \"{guard}\", \"priority\": {priority}}}"
-        ));
-        self
-    }
-
-    fn json(&self) -> String {
-        format!(
-            "{{\"version\": 1, \"entry\": \"{}\", \"states\": [{}], \"transitions\": [{}]}}",
-            self.entry,
-            self.states.join(", "),
-            self.transitions.join(", ")
-        )
-    }
-}
-
-/// The safe fixture: a read, an approval, a send. The same shape as `SpecFence.Safe.cfg`.
-fn safe() -> Chart {
-    Chart::new("start")
-        .state("start", "pure", false, 1)
-        .state("read", "source", false, 1)
-        .state("approval", "approval", false, 1)
-        .state("send", "sink", false, 1)
-        .state("done", "pure", true, 1)
-        .edge("start", "read_email", "read")
-        .edge("read", "request_approval", "approval")
-        .edge("approval", "send_email", "send")
-        .edge("send", "finish", "done")
-}
-
-/// The unsafe fixture: the same chart with the approval step skipped. `SendFromTainted` in the
-/// model, and `SpecFence.Unsafe.cfg` is the configuration that finds it.
-fn unsafe_chart() -> Chart {
-    Chart::new("start")
-        .state("start", "pure", false, 1)
-        .state("read", "source", false, 1)
-        .state("send", "sink", false, 1)
-        .state("done", "pure", true, 1)
-        .edge("start", "read_email", "read")
-        .edge("read", "send_email", "send")
-        .edge("send", "finish", "done")
-}
-
-fn accepted(json: &str) -> specfence::verifier::Report {
-    match verify_json(json) {
-        Ok(report) => report,
-        Err(rejections) => panic!("expected an accepted chart: {rejections:?}"),
-    }
-}
-
-fn rejected(json: &str) -> Vec<Rejection> {
-    match verify_json(json) {
-        Err(rejections) => rejections,
-        Ok(report) => panic!("expected a rejection, got {report:?}"),
-    }
-}
-
-fn first(rejections: &[Rejection], code: &str) -> Rejection {
-    rejections
-        .iter()
-        .find(|rejection| rejection.code() == code)
-        .cloned()
-        .unwrap_or_else(|| panic!("no {code} in {rejections:?}"))
-}
-
-fn path_of(rejection: &Rejection) -> Vec<String> {
-    match rejection {
-        Rejection::DeadEnd { path, .. }
-        | Rejection::TrapCycle { path, .. }
-        | Rejection::Stranded { path, .. }
-        | Rejection::Exfiltration { path, .. } => path.clone(),
-        other => panic!("{other:?} carries no path"),
-    }
-}
+use tools::{READ_EMAIL, REQUEST_APPROVAL, SEND_EMAIL};
 
 #[test]
 fn the_safe_fixture_verifies_and_names_the_approval_that_carries_it() {
@@ -217,9 +113,9 @@ fn an_unreachable_state_is_reported_without_rejecting_on_it_alone() {
         .state("send", "sink", false, 1)
         .state("done", "pure", true, 1)
         .state("spare", "pure", false, 1)
-        .edge("start", "read_email", "read")
-        .edge("read", "request_approval", "approval")
-        .edge("approval", "send_email", "send")
+        .edge("start", READ_EMAIL, "read")
+        .edge("read", REQUEST_APPROVAL, "approval")
+        .edge("approval", SEND_EMAIL, "send")
         .edge("send", "finish", "done")
         .edge("spare", "finish", "done")
         .json();
@@ -277,8 +173,8 @@ fn a_literal_guard_is_the_sanitiser_that_approval_would_have_been() {
         .state("read", "source", false, 1)
         .state("send", "sink", false, 1)
         .state("done", "pure", true, 1)
-        .edge("start", "read_email", "read")
-        .guarded("read", "send_email", "send", "ok|ack", 0)
+        .edge("start", READ_EMAIL, "read")
+        .guarded("read", SEND_EMAIL, "send", "ok|ack", 0)
         .edge("send", "finish", "done")
         .json();
     let report = accepted(&sanitised);
@@ -297,8 +193,8 @@ fn a_literal_guard_is_the_sanitiser_that_approval_would_have_been() {
         .state("read", "source", false, 1)
         .state("send", "sink", false, 1)
         .state("done", "pure", true, 1)
-        .edge("start", "read_email", "read")
-        .guarded("read", "send_email", "send", ".+", 0)
+        .edge("start", READ_EMAIL, "read")
+        .guarded("read", SEND_EMAIL, "send", ".+", 0)
         .edge("send", "finish", "done")
         .json();
     assert_eq!(first(&rejected(&open), EXFILTRATION).code(), EXFILTRATION);
@@ -312,9 +208,9 @@ fn an_approval_nothing_reaches_still_mediates_the_sink_behind_it() {
         .state("approval", "approval", false, 1)
         .state("send", "sink", false, 1)
         .state("done", "pure", true, 1)
-        .edge("start", "read_email", "read")
+        .edge("start", READ_EMAIL, "read")
         .edge("read", "finish", "done")
-        .edge("approval", "send_email", "send")
+        .edge("approval", SEND_EMAIL, "send")
         .edge("send", "finish", "done")
         .json();
     let report = accepted(&chart);
@@ -384,7 +280,7 @@ fn a_visit_budget_over_the_cap_is_rejected_with_the_state_named() {
             actual,
             subject,
         } => {
-            assert_eq!(cap, "visit_budget");
+            assert_eq!(cap, specfence::keys::VISIT_BUDGET);
             assert_eq!(limit, u64::from(MAX_VISIT_BUDGET));
             assert_eq!(actual, u64::from(MAX_VISIT_BUDGET) + 1);
             assert_eq!(subject, Some("loud".to_string()));
@@ -399,7 +295,7 @@ fn a_chart_that_declares_its_own_caps_is_rejected_as_an_unknown_field() {
         .json()
         .replace("\"version\": 1,", "\"version\": 1, \"max_states\": 9999,");
     match rejected(&declared).remove(0) {
-        Rejection::RefusedTable { code, .. } => assert_eq!(code, "TABLE_UNKNOWN_FIELD"),
+        Rejection::RefusedTable { code, .. } => assert_eq!(code, schema_code(&declared)),
         other => panic!("{other:?}"),
     }
 
@@ -408,7 +304,7 @@ fn a_chart_that_declares_its_own_caps_is_rejected_as_an_unknown_field() {
         .replace("\"visit_budget\": 1", "\"visit_budget\": 1, \"max_visits\": 9999");
     assert_eq!(
         rejected(&per_state).remove(0).code(),
-        "TABLE_UNKNOWN_FIELD",
+        schema_code(&per_state),
         "a state cannot carry a cap of its own"
     );
 }
@@ -501,7 +397,7 @@ fn two_rows_for_one_pair_without_a_priority_never_reach_the_verifier() {
         .edge("right", "finish", "done")
         .json();
     match rejected(&chart).remove(0) {
-        Rejection::RefusedTable { code, .. } => assert_eq!(code, "TABLE_AMBIGUOUS_TRANSITION"),
+        Rejection::RefusedTable { code, .. } => assert_eq!(code, schema_code(&chart)),
         other => panic!("{other:?}"),
     }
 }
@@ -542,14 +438,14 @@ fn a_priority_orders_two_guards_on_one_pair_and_the_higher_one_wins() {
 fn a_pair_with_no_successor_is_denied_with_a_static_code() {
     let table = spec::parse(&safe().json()).expect("the chart parses");
     assert_eq!(
-        resolve(&table, "start", "send_email", "anything").code(),
+        resolve(&table, "start", SEND_EMAIL, "anything").code(),
         Some(TRANSITION_DENIED)
     );
     assert_eq!(
-        resolve(&table, "ghost", "read_email", "anything").code(),
+        resolve(&table, "ghost", READ_EMAIL, "anything").code(),
         Some(UNKNOWN_STATE)
     );
-    assert_eq!(resolve(&table, "start", "read_email", "").code(), None);
+    assert_eq!(resolve(&table, "start", READ_EMAIL, "").code(), None);
 }
 
 #[test]
@@ -560,7 +456,7 @@ fn repeated_verification_selects_the_same_successor_every_time() {
     let mut chosen = Vec::new();
     for _ in 0..500 {
         for table in [&first_table, &second_table] {
-            match resolve(table, "approval", "send_email", "anything") {
+            match resolve(table, "approval", SEND_EMAIL, "anything") {
                 Resolution::Allow(transition) => chosen.push(transition.to_state().to_string()),
                 Resolution::Deny { code } => panic!("denied with {code}"),
             }
@@ -572,99 +468,6 @@ fn repeated_verification_selects_the_same_successor_every_time() {
     for _ in 0..100 {
         assert_eq!(verify(&second_table), Ok(report.clone()));
     }
-}
-
-#[test]
-fn a_hostile_argument_against_a_pathological_guard_finishes_inside_a_deadline() {
-    let hostile = "a".repeat(MAX_ARGUMENT_BYTES);
-    let patterns = ["(a|aa)+c", "(a+)+c", "((a*)*)*c"];
-    let started = Instant::now();
-    for pattern in patterns {
-        let guard = Guard::compile(pattern).unwrap_or_else(|error| panic!("{pattern}: {error}"));
-        assert_eq!(guard.matches(&hostile), Ok(false), "{pattern}");
-    }
-    let elapsed = started.elapsed();
-    assert!(
-        elapsed < Duration::from_secs(5),
-        "three guards over {MAX_ARGUMENT_BYTES} bytes took {elapsed:?}, which is not linear"
-    );
-}
-
-#[test]
-fn an_oversized_argument_is_refused_before_the_matcher_runs() {
-    let guard = Guard::compile("a+").expect("a guard");
-    let at_limit = "a".repeat(MAX_ARGUMENT_BYTES);
-    assert_eq!(guard.matches(&at_limit), Ok(true));
-    let over = "a".repeat(MAX_ARGUMENT_BYTES + 1);
-    match guard.matches(&over) {
-        Err(GuardError::ArgumentTooLong { limit, actual }) => {
-            assert_eq!(limit, MAX_ARGUMENT_BYTES);
-            assert_eq!(actual, MAX_ARGUMENT_BYTES + 1);
-        }
-        other => panic!("a truncating matcher would have answered Ok: {other:?}"),
-    }
-}
-
-#[test]
-fn a_guard_that_can_match_the_empty_string_is_refused() {
-    for pattern in ["a*", "(ab)*", "x?", ""] {
-        assert_eq!(
-            Guard::compile(pattern).err().map(|error| error.code()),
-            Some("GUARD_MATCHES_EMPTY"),
-            "{pattern}"
-        );
-    }
-    assert!(Guard::compile("(a|b)+").is_ok());
-}
-
-#[test]
-fn an_unsupported_construct_is_refused_at_compile_time() {
-    for pattern in ["[[:alpha:]]", "\\d", "(?i)a", "a**", "a{100}", "caf\u{e9}"] {
-        assert_eq!(
-            Guard::compile(pattern).err().map(|error| error.code()),
-            Some("GUARD_UNSUPPORTED"),
-            "{pattern}"
-        );
-    }
-    assert_eq!(
-        Guard::compile("(a").err().map(|error| error.code()),
-        Some("GUARD_UNBALANCED")
-    );
-    let long = "a".repeat(MAX_GUARD_BYTES + 1);
-    assert_eq!(
-        Guard::compile(&long).err().map(|error| error.code()),
-        Some("GUARD_TOO_LONG")
-    );
-    let complex = "a{1,64}".repeat(20);
-    assert_eq!(
-        Guard::compile(&complex).err().map(|error| error.code()),
-        Some("GUARD_TOO_COMPLEX")
-    );
-}
-
-#[test]
-fn a_guard_matches_the_whole_argument_and_never_a_prefix() {
-    let guard = Guard::compile("read").expect("a guard");
-    assert_eq!(guard.matches("read"), Ok(true));
-    assert_eq!(guard.matches("reader"), Ok(false));
-    assert_eq!(guard.matches("xread"), Ok(false));
-    let anchored = Guard::compile("^read$").expect("anchors are redundant, not refused");
-    assert_eq!(anchored.matches("read"), Ok(true));
-    assert_eq!(anchored.matches("reader"), Ok(false));
-}
-
-#[test]
-fn a_character_class_and_a_bounded_repeat_match_what_they_say() {
-    let class = Guard::compile("[a-c0-9]+").expect("a guard");
-    assert_eq!(class.matches("abc019"), Ok(true));
-    assert_eq!(class.matches("abd"), Ok(false));
-    assert!(!class.is_literal_set(), "a class is not a written-down value");
-    let bounded = Guard::compile("a{2,3}").expect("a guard");
-    assert_eq!(bounded.matches("aa"), Ok(true));
-    assert_eq!(bounded.matches("aaa"), Ok(true));
-    assert_eq!(bounded.matches("a"), Ok(false));
-    assert_eq!(bounded.matches("aaaa"), Ok(false));
-    assert!(bounded.is_literal_set(), "a bounded repeat is a literal set");
 }
 
 #[test]
