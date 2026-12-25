@@ -3,6 +3,7 @@
 mod canonical;
 pub mod catalog;
 pub mod compiler;
+pub mod keys;
 pub mod lock;
 pub mod monitor;
 #[cfg(feature = "pin-emit")]
@@ -11,6 +12,7 @@ pub mod relock;
 pub mod render;
 pub mod shadow;
 pub mod spec;
+pub mod verifier;
 
 /// Lowercase hex, the one place bytes become a name. Every digest in this crate goes through here, so a
 /// hash written one way in the table and another way in the catalog cannot drift apart.
