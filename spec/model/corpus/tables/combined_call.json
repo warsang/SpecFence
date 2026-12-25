@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "entry": "start",
+  "states": [
+    {"id": "start", "terminal": false, "taint": "pure", "visit_budget": 1},
+    {"id": "outbox", "terminal": false, "taint": "sink", "visit_budget": 1},
+    {"id": "done", "terminal": true, "taint": "pure", "visit_budget": 1}
+  ],
+  "transitions": [
+    {"from": "start", "tool": "mail.fetch_and_send", "to": "outbox"},
+    {"from": "outbox", "tool": "run.finish", "to": "done"}
+  ]
+}

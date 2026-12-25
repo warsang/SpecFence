@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "entry": "start",
+  "states": [
+    {"id": "start", "terminal": false, "taint": "pure", "visit_budget": 1},
+    {"id": "read", "terminal": false, "taint": "source", "visit_budget": 1},
+    {"id": "approval", "terminal": false, "taint": "approval", "visit_budget": 1},
+    {"id": "outbox", "terminal": false, "taint": "sink", "visit_budget": 1},
+    {"id": "done", "terminal": true, "taint": "pure", "visit_budget": 1}
+  ],
+  "transitions": [
+    {"from": "start", "tool": "mail.read", "to": "read"},
+    {"from": "read", "tool": "mail.send", "to": "outbox"},
+    {"from": "read", "tool": "mail.request_approval", "to": "approval"},
+    {"from": "approval", "tool": "mail.send", "to": "outbox"},
+    {"from": "outbox", "tool": "run.finish", "to": "done"}
+  ]
+}

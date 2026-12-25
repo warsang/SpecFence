@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "render_digest": "5ad3dfd7ee02aaa9cef5b3597e731ea370ca829ac02e02beacda74410c7f97f0",
+  "charts": [
+    {"chart": "benign", "table": "benign.json", "rust": "holds", "model": "holds"},
+    {"chart": "combined_call", "table": "combined_call.json", "rust": "holds", "model": "holds",
+     "note": "One call that reads untrusted bytes and carries them out has no node between the two, so the schema's one tag per state cannot say the step is tainted. The rendered model therefore holds, and the wall for this shape is the catalog's Deny rather than this check."},
+    {"chart": "deadlock", "table": "deadlock.json", "rust": "deadlocked", "model": "deadlocked"},
+    {"chart": "fenced", "table": "fenced.json", "rust": "holds", "model": "holds"},
+    {"chart": "guarded", "table": "guarded.json", "rust": "violated", "model": "violated",
+     "note": "The guard is opaque text the schema carries without interpreting, so the rendered model takes the row it decorates."},
+    {"chart": "loop", "table": "loop.json", "rust": "livelocked", "model": "livelocked"},
+    {"chart": "no_terminal", "table": "no_terminal.json", "rust": "livelocked", "model": "livelocked"},
+    {"chart": "safe", "table": "safe.json", "rust": "holds", "model": "holds"},
+    {"chart": "source_entry", "table": "source_entry.json", "rust": "violated", "model": "violated"},
+    {"chart": "two_exits", "table": "two_exits.json", "rust": "violated", "model": "violated"},
+    {"chart": "unsafe", "table": "unsafe.json", "rust": "violated", "model": "violated"}
+  ]
+}
