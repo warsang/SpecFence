@@ -26,6 +26,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install clippy for the adapter
+        run: rustup component add clippy
+
       - name: Install dependencies
         run: npm ci
 
@@ -34,6 +37,42 @@ jobs:
 
       - name: SlopBuster
         run: npx slopbuster check
+
+  rust:
+    name: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The toolchain this job installs. It has to equal `rust-version` in Cargo.toml, and
+      # `node scripts/check-msrv.mjs` fails the job when the two drift apart.
+      RUST_TOOLCHAIN: '1.88.0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: The declared MSRV is the toolchain this job installs
+        run: node scripts/check-msrv.mjs
+
+      - name: Install the declared toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test
+
+      - name: The dependency tree carries only reviewed crates
+        run: node scripts/check-dependencies.mjs
 
   planning:
     name: planning record

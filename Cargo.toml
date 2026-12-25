@@ -1,0 +1,17 @@
+[package]
+name = "specfence"
+version = "0.1.0"
+edition = "2021"
+# Keep this equal to RUST_TOOLCHAIN in .github/workflows/slopbuster.yml; scripts/check-msrv.mjs fails
+# when the two names disagree, and the rust job installs this exact toolchain rather than the runner's.
+rust-version = "1.88.0"
+publish = false
+description = "Formal state-machine verification and deterministic control-flow integrity for AI agent workflows."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+sha2 = "0.10"
+
+[lints.rust]
+unsafe_code = "forbid"
