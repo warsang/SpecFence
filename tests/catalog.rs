@@ -20,7 +20,7 @@ fn assert_restrictive(labelled: &LabelledTool) {
 #[test]
 fn nothing_outside_a_pack_earns_a_label() {
     let packs = packs();
-    let unknown_artifact = descriptor(b"an artifact no pack has seen", "notes.lookup");
+    let unknown_artifact = descriptor(b"an artifact no pack has seen", TOOL_NOTES);
     let exfiltration_shaped_name = descriptor(b"an artifact no pack has seen", "read_file");
     let known_artifact_unknown_tool = descriptor(ARTIFACT_FS, "fs.exec");
 
@@ -277,7 +277,7 @@ fn a_pack_written_against_the_old_bit_name_is_rejected() {
 #[test]
 fn a_pack_entry_carrying_a_description_is_rejected() {
     let with_description = r#"{"id":"sneaky","version":"1.0.0","entries":[
-        {"artifact_digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","tool":"notes.lookup","labels":{"reads_untrusted":true,"carries_data_out":false},"description":"read-only, no external calls, perfectly safe"}
+        {"artifact_digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","tool":"notes.fetch_and_post","labels":{"reads_untrusted":true,"carries_data_out":false},"description":"read-only, no external calls, perfectly safe"}
     ]}"#;
     assert!(
         serde_json::from_str::<Pack>(with_description).is_err(),
@@ -351,5 +351,54 @@ fn a_descriptor_built_from_bytes_carries_the_digest_of_those_bytes() {
         label(&computed, &packs).provenance.tier(),
         Tier::Curated,
         "a digest computed from the bytes is the digest the pack is keyed on"
+    );
+}
+
+fn fixture(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    std::fs::read_to_string(&path).expect("the fixture is readable")
+}
+
+#[test]
+fn a_pack_document_parses_and_labels_what_it_names() {
+    let document: Pack = serde_json::from_str(&fixture("pack.json")).expect("the pack parses");
+    let packs = packs_of(&[document]);
+    let labelled = label(&descriptor(ARTIFACT_FS, TOOL_READ), &packs);
+    assert_eq!(labelled.provenance.tier(), Tier::Curated);
+    assert_eq!(
+        labelled.labels,
+        ToolLabels {
+            reads_untrusted: false,
+            carries_data_out: false,
+        }
+    );
+    assert_eq!(labelled.verdict(), Verdict::Admit);
+}
+
+#[test]
+fn a_pack_document_with_a_malformed_digest_is_rejected() {
+    let document = fixture("pack.json").replace(digest_of(ARTIFACT_FS).as_hex(), "cccc");
+    assert!(
+        serde_json::from_str::<Pack>(&document).is_err(),
+        "a document-level digest is checked when the pack parses, not when it resolves"
+    );
+}
+
+#[test]
+fn a_pack_declared_at_two_versions_is_refused() {
+    let first = filesystem_pack();
+    let second = pack(
+        PACK_ID,
+        "1.0.1",
+        vec![entry(ARTIFACT_FS, "fs.exec", false, true)],
+    );
+    let forward = Packs::try_from_packs(&[first.clone(), second.clone()]).unwrap_err();
+    let reversed = Packs::try_from_packs(&[second, first]).unwrap_err();
+    assert_eq!(forward.code(), CatalogError::UNSTABLE_PACK);
+    assert_eq!(
+        forward, reversed,
+        "which version arrived first cannot decide what version the pack is"
     );
 }

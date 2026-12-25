@@ -557,11 +557,9 @@ fn encode(
 /// A length as four little-endian bytes, or the table's own refusal when the length does not fit.
 ///
 /// The conversion happens in [`crate::canonical`], where the pin encoder makes the same check, rather
-/// than as an `as u32` cast: a cast would silently truncate, and a truncated length turns two different
-/// tables into one encoding, which is exactly the property the hash is supposed to have. Validation
-/// bounds every length well below the ceiling, so this error is unreachable for a table that reached
-/// this function through [`parse`], and it still exists so the function cannot lie if that ever stops
-/// being true.
+/// than as a truncating `as u32` cast. Validation bounds every length well below the ceiling, so this
+/// error is unreachable for a table that arrived through [`parse`], and it exists so the function
+/// cannot lie if that ever stops being true.
 fn push_len(out: &mut Vec<u8>, value: usize) -> Result<(), SpecError> {
     encode_len(out, value).map_err(unencodable)
 }

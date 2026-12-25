@@ -8,6 +8,12 @@ rust-version = "1.88.0"
 publish = false
 description = "Formal state-machine verification and deterministic control-flow integrity for AI agent workflows."
 
+[features]
+default = []
+# Install-time half of the catalog pin. Off by default so a build that verifies a lock contains no
+# function that mints one; see .planning/2026-12-25-catalog-pinning.md for the ceiling and trigger.
+pin-emit = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }

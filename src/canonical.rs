@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 /// A length that cannot carry a four-byte prefix, so the value it measures cannot be encoded.
 ///
 /// Both the table hash and the pin hash prefix every string with its length, and both refuse a length
@@ -24,4 +26,33 @@ pub(crate) fn push_str(out: &mut Vec<u8>, value: &str) -> Result<(), LengthOverf
     push_len(out, value.len())?;
     out.extend_from_slice(value.as_bytes());
     Ok(())
+}
+
+/// Sorts by `compare` and folds entries that compare equal into one, so a collection cannot carry two
+/// answers for one key. Equal keys with the same content fold; equal keys that disagree are returned as
+/// `Err`, because keeping either one would make the result depend on discovery order.
+pub(crate) fn collapse<T>(
+    items: Vec<T>,
+    compare: impl Fn(&T, &T) -> Ordering,
+    same: impl Fn(&T, &T) -> bool,
+) -> Result<Vec<T>, T> {
+    let mut sorted = items;
+    sorted.sort_by(&compare);
+    let mut out: Vec<T> = Vec::with_capacity(sorted.len());
+    for item in sorted {
+        let repeated = out
+            .last()
+            .is_some_and(|last| compare(last, &item) == Ordering::Equal);
+        if !repeated {
+            out.push(item);
+            continue;
+        }
+        let last = out
+            .last()
+            .expect("the entry was just compared against this item");
+        if !same(last, &item) {
+            return Err(item);
+        }
+    }
+    Ok(out)
 }

@@ -66,10 +66,13 @@ jobs:
           rustc --version
 
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Test
         run: cargo test
+
+      - name: Test the install-time pin half
+        run: cargo test --features pin-emit
 
       - name: The dependency tree carries only reviewed crates
         run: node scripts/check-dependencies.mjs

@@ -1,4 +1,3 @@
-use crate::canonical::push_str;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -129,7 +128,8 @@ impl ToolLabels {
         }
     }
 
-    fn tag(self) -> u8 {
+
+    pub(crate) fn tag(self) -> u8 {
         u8::from(self.reads_untrusted) | (u8::from(self.carries_data_out) << 1)
     }
 }
@@ -176,6 +176,16 @@ impl Provenance {
             Provenance::Assumed => Tier::Unrecognised,
         }
     }
+
+    /// The tier as one byte, in the order the canonical encoding writes it. The pack and version a
+    /// curated label carries are written after the tag, because two packs that assign the same two bits
+    /// are still a different decision and a pin that cannot tell them apart is not a pin.
+    pub(crate) fn tag(&self) -> u8 {
+        match self {
+            Provenance::Curated { .. } => 0,
+            Provenance::Assumed => 1,
+        }
+    }
 }
 
 /// How a tool is identified: the artifact it ships in, and its name within that artifact.
@@ -217,17 +227,6 @@ impl fmt::Display for ToolKey {
     }
 }
 
-impl Provenance {
-    /// The tier as one byte, in the order the canonical encoding writes it. The pack and version a
-    /// curated label carries are written after the tag, because two packs that assign the same two bits
-    /// are still a different decision and a pin that cannot tell them apart is not a pin.
-    pub(crate) fn tag(&self) -> u8 {
-        match self {
-            Provenance::Curated { .. } => 0,
-            Provenance::Assumed => 1,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelledTool {
@@ -273,6 +272,9 @@ pub enum CatalogError {
     UnidentifiedPack { missing: &'static str },
     /// A pack entry carries no tool name, so its key cannot match anything a discovery step finds.
     UnnamedTool { pack: String },
+    /// One pack id is declared at two different versions, so a pin that named the pack could not say
+    /// which version it resolved against, and a re-lock could not express "the newer one wins".
+    UnstablePack { id: String },
     /// Two entries key the same digest and tool with the same labels. Nothing differs, so nothing
     /// chooses between them, and a pack set that repeats a key is refused rather than de-duplicated.
     DuplicateKey { key: ToolKey, packs: [String; 2] },
@@ -286,6 +288,7 @@ impl CatalogError {
     /// apart.
     pub const UNIDENTIFIED_PACK: &'static str = "CATALOG_UNIDENTIFIED_PACK";
     pub const UNNAMED_TOOL: &'static str = "CATALOG_UNNAMED_TOOL";
+    pub const UNSTABLE_PACK: &'static str = "CATALOG_UNSTABLE_PACK";
     pub const DUPLICATE_KEY: &'static str = "CATALOG_DUPLICATE_KEY";
     pub const CONFLICTING_KEY: &'static str = "CATALOG_CONFLICTING_KEY";
 
@@ -293,6 +296,7 @@ impl CatalogError {
         match self {
             CatalogError::UnidentifiedPack { .. } => CatalogError::UNIDENTIFIED_PACK,
             CatalogError::UnnamedTool { .. } => CatalogError::UNNAMED_TOOL,
+            CatalogError::UnstablePack { .. } => CatalogError::UNSTABLE_PACK,
             CatalogError::DuplicateKey { .. } => CatalogError::DUPLICATE_KEY,
             CatalogError::ConflictingKey { .. } => CatalogError::CONFLICTING_KEY,
         }
@@ -305,6 +309,9 @@ impl CatalogError {
             }
             CatalogError::UnnamedTool { pack } => {
                 format!("pack {pack} carries an entry with no tool name")
+            }
+            CatalogError::UnstablePack { id } => {
+                format!("pack {id} is declared at two different versions")
             }
             CatalogError::DuplicateKey { key, packs } => {
                 keyed_by(key, packs, "the same labels twice")
@@ -352,6 +359,7 @@ impl Packs {
     /// verdict. The join rule for two packs that both claim a tool is issue #25 and is still open, so
     /// this rejects the ambiguous input instead of inventing a precedence rule for it.
     pub fn try_from_packs(packs: &[Pack]) -> Result<Packs, CatalogError> {
+        check_pack_versions(packs)?;
         let mut entries: BTreeMap<ToolKey, PackedLabel> = BTreeMap::new();
         for pack in packs {
             require_named(pack)?;
@@ -365,6 +373,26 @@ impl Packs {
     fn find(&self, key: &ToolKey) -> Option<&PackedLabel> {
         self.entries.get(key)
     }
+}
+
+/// One pack id at two versions is refused before any entry is read, because a label whose owning
+/// version is undecidable cannot be pinned. The scan reports the id alone, so the refusal does not
+/// depend on which of the two versions arrived first.
+fn check_pack_versions(packs: &[Pack]) -> Result<(), CatalogError> {
+    let mut declared: BTreeMap<&str, &str> = BTreeMap::new();
+    for pack in packs {
+        let known = declared.get(pack.id.as_str()).copied();
+        if known == Some(pack.version.as_str()) {
+            continue;
+        }
+        if known.is_some() {
+            return Err(CatalogError::UnstablePack {
+                id: pack.id.clone(),
+            });
+        }
+        declared.insert(pack.id.as_str(), pack.version.as_str());
+    }
+    Ok(())
 }
 
 /// A pack has to be attributable before any of its entries can be, because a label no pack claims is a
@@ -441,145 +469,4 @@ pub fn label(descriptor: &ToolDescriptor, packs: &Packs) -> LabelledTool {
             provenance: Provenance::Assumed,
         },
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LockEntry {
-    pub artifact_digest: ArtifactDigest,
-    pub tool: String,
-    pub labels: ToolLabels,
-    pub provenance: Provenance,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lock {
-    pub version: u8,
-    pub entries: Vec<LockEntry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LockError {
-    UnknownTool {
-        artifact_digest: ArtifactDigest,
-        tool: String,
-    },
-    MissingTool {
-        artifact_digest: ArtifactDigest,
-        tool: String,
-    },
-    /// A pinned field is too long to carry the length prefix the canonical encoding writes, so the pin
-    /// has no name rather than a truncated one.
-    Unencodable {
-        limit: usize,
-        actual: usize,
-    },
-}
-
-impl LockError {
-    pub fn code(&self) -> &'static str {
-        match self {
-            LockError::Unencodable { .. } => "CATALOG_PIN_UNENCODABLE",
-            _ => "CATALOG_MISMATCH",
-        }
-    }
-}
-
-impl std::fmt::Display for LockError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LockError::UnknownTool {
-                artifact_digest,
-                tool,
-            } => write!(f, "tool {tool} from {artifact_digest} is not in the lock"),
-            LockError::MissingTool {
-                artifact_digest,
-                tool,
-            } => write!(f, "locked tool {tool} from {artifact_digest} has gone"),
-            LockError::Unencodable { limit, actual } => write!(
-                f,
-                "a pinned field carries {actual} bytes and the canonical encoding carries at most {limit}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for LockError {}
-
-pub fn lock(tools: &[LabelledTool]) -> Lock {
-    let mut entries: Vec<LockEntry> = tools
-        .iter()
-        .map(|tool| LockEntry {
-            artifact_digest: tool.descriptor.artifact_digest.clone(),
-            tool: tool.descriptor.tool.clone(),
-            labels: tool.labels,
-            provenance: tool.provenance.clone(),
-        })
-        .collect();
-    entries.sort_by(|a, b| (&a.artifact_digest, &a.tool).cmp(&(&b.artifact_digest, &b.tool)));
-    entries.dedup_by(|a, b| a.artifact_digest == b.artifact_digest && a.tool == b.tool);
-    Lock {
-        version: 1,
-        entries,
-    }
-}
-
-impl Lock {
-    /// The bytes the pin's name is taken over: the version, every entry sorted by its key, and every
-    /// field length-prefixed, with the pack a curated label came from written next to the bit that says
-    /// it was curated.
-    pub fn canonical_bytes(&self) -> Result<Vec<u8>, LockError> {
-        let mut out = Vec::new();
-        out.push(self.version);
-        out.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
-        for entry in &self.entries {
-            push_str(&mut out, entry.artifact_digest.as_hex()).map_err(unencodable)?;
-            push_str(&mut out, &entry.tool).map_err(unencodable)?;
-            out.push(entry.labels.tag());
-            out.push(entry.provenance.tag());
-            if let Provenance::Curated { pack, version } = &entry.provenance {
-                push_str(&mut out, pack).map_err(unencodable)?;
-                push_str(&mut out, version).map_err(unencodable)?;
-            }
-        }
-        Ok(out)
-    }
-
-    pub fn hash(&self) -> Result<String, LockError> {
-        Ok(crate::hex(&Sha256::digest(self.canonical_bytes()?)))
-    }
-}
-
-fn unencodable(overflow: crate::canonical::LengthOverflow) -> LockError {
-    LockError::Unencodable {
-        limit: overflow.limit,
-        actual: overflow.actual,
-    }
-}
-
-pub fn verify(lock: &Lock, observed: &[ToolDescriptor]) -> Result<(), LockError> {
-    for descriptor in observed {
-        let known = lock.entries.iter().any(|entry| {
-            entry.artifact_digest == descriptor.artifact_digest && entry.tool == descriptor.tool
-        });
-        if !known {
-            return Err(LockError::UnknownTool {
-                artifact_digest: descriptor.artifact_digest.clone(),
-                tool: descriptor.tool.clone(),
-            });
-        }
-    }
-    for entry in &lock.entries {
-        let present = observed.iter().any(|descriptor| {
-            descriptor.artifact_digest == entry.artifact_digest && descriptor.tool == entry.tool
-        });
-        if !present {
-            return Err(LockError::MissingTool {
-                artifact_digest: entry.artifact_digest.clone(),
-                tool: entry.tool.clone(),
-            });
-        }
-    }
-    Ok(())
 }

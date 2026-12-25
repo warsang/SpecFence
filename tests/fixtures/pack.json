@@ -1,0 +1,16 @@
+{
+  "id": "filesystem",
+  "version": "1.0.0",
+  "entries": [
+    {
+      "artifact_digest": "sha256:5eddd7106ce7a38d803897166269259ddb37917dddd8cc1c781731fa45900523",
+      "tool": "fs.read",
+      "labels": { "reads_untrusted": false, "carries_data_out": false }
+    },
+    {
+      "artifact_digest": "sha256:5eddd7106ce7a38d803897166269259ddb37917dddd8cc1c781731fa45900523",
+      "tool": "fs.write",
+      "labels": { "reads_untrusted": false, "carries_data_out": true }
+    }
+  ]
+}
