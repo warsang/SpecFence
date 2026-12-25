@@ -6,6 +6,7 @@
 //! the hash accept nothing else. Deserialisation happens into a private `RawTable` that carries no hash
 //! and no constructor of its own.
 
+use crate::canonical::{push_len as encode_len, push_str as encode_str, LengthOverflow};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -553,26 +554,25 @@ fn encode(
     Ok(out)
 }
 
-/// A length as four little-endian bytes.
+/// A length as four little-endian bytes, or the table's own refusal when the length does not fit.
 ///
-/// The conversion is fallible rather than an `as u32` cast: a cast would silently truncate, and a
-/// truncated length turns two different tables into one encoding, which is exactly the property the hash
-/// is supposed to have. Validation bounds every length well below the ceiling, so this error is
-/// unreachable for a table that reached this function through [`parse`], and it still exists so the
-/// function cannot lie if that ever stops being true.
+/// The conversion happens in [`crate::canonical`], where the pin encoder makes the same check, rather
+/// than as a truncating `as u32` cast. Validation bounds every length well below the ceiling, so this
+/// error is unreachable for a table that arrived through [`parse`], and it exists so the function
+/// cannot lie if that ever stops being true.
 fn push_len(out: &mut Vec<u8>, value: usize) -> Result<(), SpecError> {
-    let width = u32::try_from(value).map_err(|_| SpecError::Unencodable {
-        limit: u32::MAX as usize,
-        actual: value,
-    })?;
-    out.extend_from_slice(&width.to_le_bytes());
-    Ok(())
+    encode_len(out, value).map_err(unencodable)
 }
 
 fn push_str(out: &mut Vec<u8>, value: &str) -> Result<(), SpecError> {
-    push_len(out, value.len())?;
-    out.extend_from_slice(value.as_bytes());
-    Ok(())
+    encode_str(out, value).map_err(unencodable)
+}
+
+fn unencodable(overflow: LengthOverflow) -> SpecError {
+    SpecError::Unencodable {
+        limit: overflow.limit,
+        actual: overflow.actual,
+    }
 }
 
 fn push_optional_str(out: &mut Vec<u8>, value: Option<&str>) -> Result<(), SpecError> {

@@ -127,6 +127,11 @@ impl ToolLabels {
             Verdict::Admit
         }
     }
+
+
+    pub(crate) fn tag(self) -> u8 {
+        u8::from(self.reads_untrusted) | (u8::from(self.carries_data_out) << 1)
+    }
 }
 
 /// What the catalogue tells a compiler about one labelled call.
@@ -171,6 +176,16 @@ impl Provenance {
             Provenance::Assumed => Tier::Unrecognised,
         }
     }
+
+    /// The tier as one byte, in the order the canonical encoding writes it. The pack and version a
+    /// curated label carries are written after the tag, because two packs that assign the same two bits
+    /// are still a different decision and a pin that cannot tell them apart is not a pin.
+    pub(crate) fn tag(&self) -> u8 {
+        match self {
+            Provenance::Curated { .. } => 0,
+            Provenance::Assumed => 1,
+        }
+    }
 }
 
 /// How a tool is identified: the artifact it ships in, and its name within that artifact.
@@ -211,6 +226,7 @@ impl fmt::Display for ToolKey {
         write!(f, "{}@{}", self.tool, self.artifact_digest)
     }
 }
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelledTool {
@@ -256,6 +272,9 @@ pub enum CatalogError {
     UnidentifiedPack { missing: &'static str },
     /// A pack entry carries no tool name, so its key cannot match anything a discovery step finds.
     UnnamedTool { pack: String },
+    /// One pack id is declared at two different versions, so a pin that named the pack could not say
+    /// which version it resolved against, and a re-lock could not express "the newer one wins".
+    UnstablePack { id: String },
     /// Two entries key the same digest and tool with the same labels. Nothing differs, so nothing
     /// chooses between them, and a pack set that repeats a key is refused rather than de-duplicated.
     DuplicateKey { key: ToolKey, packs: [String; 2] },
@@ -269,6 +288,7 @@ impl CatalogError {
     /// apart.
     pub const UNIDENTIFIED_PACK: &'static str = "CATALOG_UNIDENTIFIED_PACK";
     pub const UNNAMED_TOOL: &'static str = "CATALOG_UNNAMED_TOOL";
+    pub const UNSTABLE_PACK: &'static str = "CATALOG_UNSTABLE_PACK";
     pub const DUPLICATE_KEY: &'static str = "CATALOG_DUPLICATE_KEY";
     pub const CONFLICTING_KEY: &'static str = "CATALOG_CONFLICTING_KEY";
 
@@ -276,6 +296,7 @@ impl CatalogError {
         match self {
             CatalogError::UnidentifiedPack { .. } => CatalogError::UNIDENTIFIED_PACK,
             CatalogError::UnnamedTool { .. } => CatalogError::UNNAMED_TOOL,
+            CatalogError::UnstablePack { .. } => CatalogError::UNSTABLE_PACK,
             CatalogError::DuplicateKey { .. } => CatalogError::DUPLICATE_KEY,
             CatalogError::ConflictingKey { .. } => CatalogError::CONFLICTING_KEY,
         }
@@ -288,6 +309,9 @@ impl CatalogError {
             }
             CatalogError::UnnamedTool { pack } => {
                 format!("pack {pack} carries an entry with no tool name")
+            }
+            CatalogError::UnstablePack { id } => {
+                format!("pack {id} is declared at two different versions")
             }
             CatalogError::DuplicateKey { key, packs } => {
                 keyed_by(key, packs, "the same labels twice")
@@ -335,6 +359,7 @@ impl Packs {
     /// verdict. The join rule for two packs that both claim a tool is issue #25 and is still open, so
     /// this rejects the ambiguous input instead of inventing a precedence rule for it.
     pub fn try_from_packs(packs: &[Pack]) -> Result<Packs, CatalogError> {
+        check_pack_versions(packs)?;
         let mut entries: BTreeMap<ToolKey, PackedLabel> = BTreeMap::new();
         for pack in packs {
             require_named(pack)?;
@@ -348,6 +373,26 @@ impl Packs {
     fn find(&self, key: &ToolKey) -> Option<&PackedLabel> {
         self.entries.get(key)
     }
+}
+
+/// One pack id at two versions is refused before any entry is read, because a label whose owning
+/// version is undecidable cannot be pinned. The scan reports the id alone, so the refusal does not
+/// depend on which of the two versions arrived first.
+fn check_pack_versions(packs: &[Pack]) -> Result<(), CatalogError> {
+    let mut declared: BTreeMap<&str, &str> = BTreeMap::new();
+    for pack in packs {
+        let known = declared.get(pack.id.as_str()).copied();
+        if known == Some(pack.version.as_str()) {
+            continue;
+        }
+        if known.is_some() {
+            return Err(CatalogError::UnstablePack {
+                id: pack.id.clone(),
+            });
+        }
+        declared.insert(pack.id.as_str(), pack.version.as_str());
+    }
+    Ok(())
 }
 
 /// A pack has to be attributable before any of its entries can be, because a label no pack claims is a

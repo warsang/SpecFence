@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "artifact_digest": "sha256:5eddd7106ce7a38d803897166269259ddb37917dddd8cc1c781731fa45900523",
+      "tool": "fs.read",
+      "labels": { "reads_untrusted": false, "carries_data_out": false },
+      "provenance": { "curated": { "pack": "filesystem", "version": "1.0.0" } }
+    },
+    {
+      "artifact_digest": "sha256:5eddd7106ce7a38d803897166269259ddb37917dddd8cc1c781731fa45900523",
+      "tool": "fs.write",
+      "labels": { "reads_untrusted": false, "carries_data_out": true },
+      "provenance": { "curated": { "pack": "filesystem", "version": "1.0.0" } }
+    },
+    {
+      "artifact_digest": "sha256:0cdb337aa9639b0c9f6f75b1568d1d9529b434a29edffbde75197361bfb8d9b2",
+      "tool": "notes.lookup",
+      "labels": { "reads_untrusted": true, "carries_data_out": true },
+      "provenance": "assumed"
+    }
+  ]
+}
