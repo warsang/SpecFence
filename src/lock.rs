@@ -109,6 +109,23 @@ impl Lock {
         Ok(Lock { version, entries })
     }
 
+    /// The lock a set of already-labelled tools produces. This is the re-lock path: what it pins is what
+    /// the trusted packs say, so a hand-written document cannot become the pin the runtime later trusts.
+    /// It is the only constructor besides `load`, and it reads no file.
+    pub fn from_labelled(tools: &[crate::catalog::LabelledTool]) -> Result<Lock, DocumentError> {
+        let entries = tools
+            .iter()
+            .map(|tool| LockEntry {
+                artifact_digest: tool.descriptor.artifact_digest.clone(),
+                tool: tool.descriptor.tool.clone(),
+                labels: tool.labels,
+                provenance: tool.provenance.clone(),
+            })
+            .collect();
+        Lock::from_entries(LOCK_VERSION, entries)
+    }
+
+
     pub fn version(&self) -> u8 {
         self.version
     }
