@@ -17,6 +17,8 @@
     "dependencies": "node scripts/check-dependencies.mjs",
     "model:check": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Safe.cfg",
     "model:red": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Unsafe.cfg",
+    "model:dual": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Dual.cfg",
+    "model:fenced": "everystate spec/model/SpecFence.tla -config spec/model/SpecFence.Fenced.cfg",
     "test": "node --test"
   },
   "devDependencies": {

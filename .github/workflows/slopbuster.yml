@@ -125,3 +125,23 @@ jobs:
             echo "$output"
             exit 1
           fi
+
+      - name: A call that reads untrusted bytes and carries them out is caught
+        run: |
+          set +e
+          output=$(npm run model:dual 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -ne 12 ]; then
+            echo "expected exit 12 for the unmediatable dual call, got $status"
+            echo "$output"
+            exit 1
+          fi
+          if ! grep -q 'NoExfilAfterUntrustedRead' <<< "$output"; then
+            echo "the dual model exited 12 without naming the invariant"
+            echo "$output"
+            exit 1
+          fi
+
+      - name: The invariant holds when the dual call is refused
+        run: npm run model:fenced
