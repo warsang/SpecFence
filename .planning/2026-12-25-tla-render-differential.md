@@ -91,7 +91,7 @@ Every line below is a command that was run in this worktree on 2026-12-25 with `
 - **The gates:** `cargo test` is 87 tests (22 catalog, 19 lock, 16 render, 26 spec, 4 doctests);
   `cargo clippy --all-targets -- -D warnings` exits 0; `node scripts/check-planning.mjs`,
   `node scripts/check-dependencies.mjs` (`22 resolved packages, every one on the reviewed allowlist`),
-  `node scripts/check-msrv.mjs` and `npm test` (46 tests) all exit 0; `slopbuster check` reports 100.0, verdict PASS.
+  `node scripts/check-msrv.mjs` and `npm test` (51 tests, the five new ones in `scripts/checks-support.test.mjs`) all exit 0; `slopbuster check` reports 100.0, verdict PASS.
 - **Not evidenced: the differential corpus in CI.** The `rust` job runs `cargo test` without `npm ci`, so
   `node_modules/everystate` is absent there and the two tests that need it report `not run`. Nothing in this
   branch changes that, because `package.json` and the workflow are outside its scope.
@@ -106,9 +106,19 @@ what was measured when the record was written; this is the same tree after the r
 - `node scripts/check-planning.mjs` (`planning: protocols present, every record has its six sections`),
   `node scripts/check-dependencies.mjs` (`22 resolved packages, every one on the reviewed allowlist`),
   `node scripts/check-msrv.mjs` (`Cargo.toml declares 1.88.0 and CI installs that same toolchain`) and
-  `npm test` (`tests 46`, `pass 46`, `fail 0`): all exit 0.
+  `npm test` (`tests 51`, `pass 51`, `fail 0`): all exit 0.
 - Gate: `rm -rf .desloppify && ./node_modules/.bin/slopbuster check --no-adapters` reads `slop pass 1.000`.
   The verbatim line is under `## Closing`.
+
+### The test-file ratio, and the one file added for it
+
+The gate's SB305 counts source files against test files, and this change adds four source files
+(`src/render.rs`, `tests/render.rs`, `tests/corpus/mod.rs` and the corpus module's tree) without adding a test
+file the rule recognises: it knows `**/*.test.mjs` and `**/*_test.rs`, and a Rust file under `tests/` is
+scored as source. Its first run on CI read `28 source files but 4 test files (ratio 0.14, required 0.15)` and
+returned `Verdict FAIL`. The fix is a genuine test rather than a config change or a rename: `scripts/checks-support.test.mjs` covers the four helpers every check-script suite is built on, so a `tempTree` that
+stops writing a nested file or a `runScript` that stops reporting a non-zero exit fails here instead of making
+four suites pass vacuously. The ratio is then 5 test files to 28.
 
 ## Diagram
 
