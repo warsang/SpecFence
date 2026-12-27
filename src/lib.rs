@@ -3,6 +3,7 @@
 mod canonical;
 pub mod catalog;
 pub mod compiler;
+pub mod flags;
 pub mod keys;
 pub mod lock;
 pub mod monitor;
