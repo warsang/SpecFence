@@ -41,6 +41,7 @@ pub use table::{Guards, OpaqueGuards};
 pub use wire::{Prepared, Ready, Reply, MAX_FRAME_BYTES};
 
 use crate::catalog::{ToolLabels, Verdict};
+use crate::flags::{Guardrail, Mode, RolloutConfig};
 use crate::lock::Lock;
 use crate::spec::{Taint, ValidatedTable};
 use audit::{Outcome, ABSENT};
@@ -97,9 +98,10 @@ pub trait Upstream: Send + Sync {
     fn call(&self, credential: &Credential, call: &ToolCall) -> Result<String, Unavailable>;
 }
 
-/// The five seams and the two bounds a monitor is built from.
+/// The five seams, the two bounds and the rollout modes a monitor is built from.
 pub struct Config {
     pub limits: Limits,
+    pub rollout: RolloutConfig,
     pub guards: Arc<dyn Guards>,
     pub sink: Arc<dyn Sink>,
     pub entropy: Arc<dyn Entropy>,
@@ -116,6 +118,7 @@ impl Config {
     pub fn new(upstream: Arc<dyn Upstream>) -> Config {
         Config {
             limits: Limits::default(),
+            rollout: RolloutConfig::default(),
             guards: Arc::new(OpaqueGuards),
             sink: Arc::new(MemorySink::new()),
             entropy: Arc::new(StdEntropy),
@@ -153,6 +156,7 @@ pub struct Monitor {
     catalog: String,
     labels: HashMap<String, ToolLabels>,
     limits: Limits,
+    rollout: RolloutConfig,
     guards: Arc<dyn Guards>,
     entropy: Arc<dyn Entropy>,
     clock: Arc<dyn Clock>,
@@ -225,6 +229,7 @@ impl Monitor {
             catalog,
             labels,
             limits: config.limits,
+            rollout: config.rollout,
             guards: config.guards,
             entropy: config.entropy,
             clock: config.clock,
@@ -418,7 +423,7 @@ impl Monitor {
         let target = self.table.state(&to).ok_or(Deny::InternalDeny)?;
         let visits = session.visits.get(&to).copied().unwrap_or(0);
         if visits.saturating_add(1) > target.visit_budget() {
-            return Err(Deny::BudgetExhausted);
+            self.relaxed(Deny::BudgetExhausted, session, call)?;
         }
         if current.taint() == Taint::Approval {
             approvals.consume(frame.approval.as_deref(), &session.id, call.hash(), now)?;
@@ -438,11 +443,11 @@ impl Monitor {
         }
         let state = self.table.state(&session.current).ok_or(Deny::InternalDeny)?;
         if now.saturating_sub(session.entered_ms) > self.limits.state_ttl_ms {
-            return Err(Deny::StateTimeout);
+            self.relaxed(Deny::StateTimeout, session, call)?;
         }
         let visits = session.visits.get(&session.current).copied().unwrap_or(0);
         if visits > state.visit_budget() {
-            return Err(Deny::BudgetExhausted);
+            self.relaxed(Deny::BudgetExhausted, session, call)?;
         }
         if state.is_terminal() {
             return Err(Deny::TransitionDenied);
@@ -454,6 +459,33 @@ impl Monitor {
             }
         }
         Err(Deny::TransitionDenied)
+    }
+
+    /// Ask the rollout config what a firing guardrail means here, and record the answer before the effect.
+    ///
+    /// `Ok` means the call goes on: the guardrail is relaxed and, in `LogOnly`, the entry that names it is
+    /// already in the chain. `Err` is the denial the caller returns, which is the guardrail itself unless the
+    /// entry could not be written — a relaxed admit that cannot be recorded is [`Deny::InternalDeny`],
+    /// because a decision nobody can read back is the one outcome the chain exists to prevent. `Enforce` is
+    /// the answer for everything the document did not mention.
+    fn relaxed(&self, deny: Deny, session: &Session, call: &ToolCall) -> Result<(), Deny> {
+        let Some(guardrail) = Guardrail::of_deny(deny) else {
+            return Err(deny);
+        };
+        match self.rollout.resolve(&[guardrail]) {
+            Mode::Enforce => Err(deny),
+            Mode::LogOnly => {
+                self.record(
+                    &session.id,
+                    call.state(),
+                    call.tool(),
+                    call.arguments_digest(),
+                    Outcome::Logged(deny),
+                )
+                .map_err(|_| Deny::InternalDeny)
+            }
+            Mode::Off => Ok(()),
+        }
     }
 
     /// Ask one step's guard, and turn a panicking guard into a denial.

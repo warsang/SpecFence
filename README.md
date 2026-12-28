@@ -58,7 +58,7 @@ checked before the worker starts, and enforced afterwards by a monitor that cont
 
 | | Today |
 | --- | --- |
-| Rust crate | one crate, `specfence`: `spec`, `taint`, `catalog`, `lock`, `relock`, `verifier`, `monitor`, `compiler`, `render` and `shadow` |
+| Rust crate | one crate, `specfence`: `spec`, `taint`, `flags`, `catalog`, `lock`, `relock`, `verifier`, `monitor`, `compiler`, `render` and `shadow` |
 | A session | a plan compiles to a frozen table, the verifier checks it in process, the monitor executes it and writes the audit entry before the call |
 | Labels | the catalog owns two capability bits per tool; a call that both reads untrusted bytes and carries data out is denied, because no approval node fits inside one call |
 | Architecture | under review, not settled: the record's `## Closing` still lists the two decisions it cannot answer itself |

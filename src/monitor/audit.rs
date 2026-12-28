@@ -95,6 +95,10 @@ pub(crate) enum Outcome {
     Failed,
     Denied(Deny),
     Refused(Refusal),
+    /// A guardrail that fired and was relaxed by the deployment's rollout config: the call ran, and this
+    /// line says which guardrail would have stopped it. It is never written as an admit, so a relaxed
+    /// decision cannot be read as one the engine allowed.
+    Logged(Deny),
 }
 
 impl Outcome {
@@ -105,6 +109,7 @@ impl Outcome {
             Outcome::Failed => "FAILED".to_string(),
             Outcome::Denied(deny) => format!("DENIED:{}", deny.code()),
             Outcome::Refused(refusal) => format!("REFUSED:{}", refusal.code()),
+            Outcome::Logged(deny) => format!("LOGGED:{}", deny.code()),
         }
     }
 }
