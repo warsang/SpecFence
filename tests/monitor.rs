@@ -12,7 +12,7 @@ use specfence::lock::Lock;
 use specfence::monitor::{
     verify, ApprovalId, BreakReason, Clock, Config, Credential, Deny, Guards, Limits, MemorySink,
     Monitor, OpaqueGuards, Prepared, Refusal, SessionId, SessionToken, Sink, ToolCall, Unavailable,
-    Upstream,
+    Upstream, SESSION_HELD,
 };
 use specfence::spec;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -197,11 +197,14 @@ fn lines(text: &str) -> Vec<String> {
 #[test]
 fn every_unrecognised_input_denies() {
     let h = harness(TABLE, &SECRETS);
-    let (_, token) = h.open();
     let denied = Deny::TransitionDenied.code();
-    assert_eq!(rejected(&h.monitor.serve(&frame(&token, "start", "fs.exec", "{}"))), denied);
-    assert_eq!(rejected(&h.monitor.serve(&frame(&token, "start", WRITE, "{}"))), denied);
-    assert_eq!(rejected(&h.monitor.serve(&frame(&token, "nowhere", READ, "{}"))), denied);
+    // One session per refusal: three refusals for one guardrail from one session is a hold, which is what
+    // `tests/rollout.rs` asserts. This test is about the code each unrecognised input answers with.
+    for (state, tool) in [("start", "fs.exec"), ("start", WRITE), ("nowhere", READ)] {
+        let (_, token) = h.open();
+        assert_eq!(rejected(&h.monitor.serve(&frame(&token, state, tool, "{}"))), denied);
+    }
+    let (_, token) = h.open();
     assert_eq!(
         rejected(&h.monitor.serve(&frame(&token, "start", READ, "[1]"))),
         Deny::ArgumentInvalid.code()
@@ -260,6 +263,7 @@ fn the_closed_enums_keep_their_codes() {
         (Deny::ArgumentInvalid, "ARGUMENT_INVALID"),
         (Deny::CatalogMismatch, "CATALOG_MISMATCH"),
         (Deny::InternalDeny, "INTERNAL_DENY"),
+        (Deny::SessionHeld, SESSION_HELD),
     ];
     for (deny, code) in denies {
         assert_eq!(deny.code(), code);

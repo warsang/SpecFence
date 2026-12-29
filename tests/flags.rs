@@ -70,11 +70,26 @@ fn every_guardrail_reads_back_from_its_own_code() {
     assert_eq!(Guardrail::from_code("NOT_A_GUARDRAIL"), None);
 }
 
+/// Every denial a decision can reach is one of the guardrails, and the one that is not is the ledger's own
+/// output: `SESSION_HELD` is what a worker is told when a session is held, while `REPEATED_BYPASS` is what a
+/// document configures, so the two are deliberately not the same word.
 #[test]
-fn every_deny_is_one_of_the_guardrails() {
+fn every_deny_is_one_of_the_guardrails_except_the_ledgers_own() {
     for deny in Deny::ALL {
-        let guardrail = Guardrail::of_deny(deny).expect("every denial is a guardrail");
-        assert_eq!(guardrail.code(), deny.code());
+        match Guardrail::of_deny(deny) {
+            Some(guardrail) => assert_eq!(guardrail.code(), deny.code(), "{deny:?}"),
+            None => assert_eq!(deny, Deny::SessionHeld, "{deny:?} has no guardrail"),
+        }
+    }
+}
+
+#[test]
+fn a_guardrail_reads_back_to_the_denial_it_is() {
+    for guardrail in Guardrail::ALL {
+        let Some(deny) = guardrail.deny() else {
+            continue;
+        };
+        assert_eq!(Guardrail::of_deny(deny), Some(guardrail), "{deny:?}");
     }
 }
 

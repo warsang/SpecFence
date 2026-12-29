@@ -27,11 +27,13 @@ Rules that bind you:
    together, and land a check that fails on the next one. A check that caught one instance and cannot catch
    its sibling is a search box, not a gate.
 9. **A guardrail's ceiling is not a config value.** `src/flags.rs` caps what a deployment's
-   `rollout.json` may relax, and ten of the twelve guardrails answer `Enforce` and cannot be named in
+   `rollout.json` may relax, and ten of the thirteen guardrails answer `Enforce` and cannot be named in
    that file at all — `EXFILTRATION` among them, because a chart that fails verification is never run.
-   The visit budget may be shadowed (`log-only`) and never switched off, because it is the runtime half of
-   the cost bound the verifier's `UNBOUNDED_LOOP` check assumes. The state deadline is the one guardrail a
-   deployment may switch off.
+   The visit budget and the repeated-bypass escalation may be shadowed (`log-only`) and never switched off:
+   the budget because it is the runtime half of the cost bound the verifier's `UNBOUNDED_LOOP` check
+   assumes, the escalation because it fires only after the engine has already refused the same session
+   `decision::REPEATS_BEFORE_HOLD` times. The state deadline is the one guardrail a deployment may switch
+   off. A held session is refused with `SESSION_HELD` and released only by an operator.
    A session that is blocked too much is answered with an `Approval` node in the chart, a corrected
    catalog label, or a narrower plan; never with a new dial on the invariant.
 10. **A change that renders something gets walked, then recorded.** Drive every flow, button and form you
