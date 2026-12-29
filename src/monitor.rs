@@ -25,6 +25,7 @@
 mod approval;
 mod audit;
 mod call;
+mod decision;
 mod deny;
 mod session;
 mod table;
@@ -33,7 +34,7 @@ mod wire;
 pub use approval::ApprovalId;
 pub use audit::{verify, BreakReason, ChainBreak, MemorySink, Sink, Verified};
 pub use call::ToolCall;
-pub use deny::{Deny, Refusal};
+pub use deny::{Deny, Refusal, SESSION_HELD};
 pub use session::{
     Clock, Credential, Entropy, Monotonic, SessionId, SessionToken, StdEntropy, TOKEN_BYTES,
 };
@@ -143,6 +144,7 @@ struct Session {
 struct Inner {
     sessions: HashMap<String, Session>,
     approvals: approval::Approvals,
+    denials: decision::Denials,
 }
 
 /// The enforcement point.
@@ -250,6 +252,18 @@ impl Monitor {
         &self.catalog
     }
 
+    /// Release a held session, answering whether it was held.
+    ///
+    /// This is the whole operator surface of the denials ledger: a session is held when one guardrail has
+    /// refused it as often as `decision::REPEATS_BEFORE_HOLD` allows, and this is the only way back. The counts
+    /// are cleared with the hold, because a release is an operator's decision that the session may continue,
+    /// and the answer distinguishes a session that was held from one that was not rather than reporting a
+    /// silent success for both.
+    pub fn release(&self, session: &SessionId) -> Result<bool, Deny> {
+        let mut inner = self.inner.lock().map_err(|_| Deny::InternalDeny)?;
+        Ok(inner.denials.release(session.as_str()))
+    }
+
     /// The head of the audit chain. A deployment that keeps this value somewhere the worker cannot write
     /// makes a wholesale truncation of the log visible; a verifier alone cannot see one.
     pub fn audit_head(&self) -> Result<String, Deny> {
@@ -339,7 +353,11 @@ impl Monitor {
             self.note(ABSENT, ABSENT, ABSENT, ABSENT, Outcome::Refused(Refusal::NoToken));
             return Prepared::Refused(Refusal::NoToken);
         };
-        let Inner { sessions, approvals } = &mut *inner;
+        let Inner {
+            sessions,
+            approvals,
+            denials,
+        } = &mut *inner;
         let Some(session) = sessions.get_mut(&session::token_digest(token)) else {
             self.note(ABSENT, ABSENT, ABSENT, ABSENT, Outcome::Refused(Refusal::WrongToken));
             return Prepared::Refused(Refusal::WrongToken);
@@ -348,10 +366,14 @@ impl Monitor {
             self.note(&session.id, ABSENT, ABSENT, ABSENT, Outcome::Refused(Refusal::EndedSession));
             return Prepared::Refused(Refusal::EndedSession);
         }
+        if denials.holds(&session.id) {
+            self.note(&session.id, ABSENT, ABSENT, ABSENT, Outcome::Denied(Deny::SessionHeld));
+            return Prepared::Denied(Deny::SessionHeld);
+        }
         let call = match ToolCall::decode(&frame.state, &frame.tool, frame.args.clone()) {
             Ok(call) => call,
             Err(deny) => {
-                self.note(&session.id, &frame.state, &frame.tool, ABSENT, Outcome::Denied(deny));
+                self.refuse(denials, &session.id, &frame.state, &frame.tool, ABSENT, deny);
                 return Prepared::Denied(deny);
             }
         };
@@ -360,7 +382,7 @@ impl Monitor {
             Ok(to) => self.admit(session, &call, to, now),
             Err(deny) => {
                 let digest = call.arguments_digest();
-                self.note(&session.id, &frame.state, &frame.tool, digest, Outcome::Denied(deny));
+                self.refuse(denials, &session.id, &frame.state, &frame.tool, digest, deny);
                 Prepared::Denied(deny)
             }
         }
@@ -400,118 +422,6 @@ impl Monitor {
             Prepared::Admitted(ready) => self.run(ready).frame(),
             Prepared::Denied(deny) => Reply::Denied(deny).frame(),
             Prepared::Refused(refusal) => Reply::Refused(refusal).frame(),
-        }
-    }
-
-    /// The decision: every check that must hold before an admit line is written, in a fixed order.
-    ///
-    /// The order is part of the design. The session's own state is checked before the table is read, the
-    /// table before the catalog, the catalog before the approval, and the approval before the budget of the
-    /// state it would enter, so a refusal never spends an approval and never says anything about a tool the
-    /// table does not route.
-    fn decide(
-        &self,
-        session: &Session,
-        approvals: &mut approval::Approvals,
-        frame: &Frame,
-        call: &ToolCall,
-        now: u64,
-    ) -> Result<String, Deny> {
-        let (current, step) = self.resolve(session, call, now)?;
-        let to = step.to().to_string();
-        self.reachable(call)?;
-        let target = self.table.state(&to).ok_or(Deny::InternalDeny)?;
-        let visits = session.visits.get(&to).copied().unwrap_or(0);
-        if visits.saturating_add(1) > target.visit_budget() {
-            self.relaxed(Deny::BudgetExhausted, session, call)?;
-        }
-        if current.taint() == Taint::Approval {
-            approvals.consume(frame.approval.as_deref(), &session.id, call.hash(), now)?;
-        }
-        Ok(to)
-    }
-
-    /// Find the successor this call takes, or say why it takes none.
-    fn resolve(
-        &self,
-        session: &Session,
-        call: &ToolCall,
-        now: u64,
-    ) -> Result<(&StateRow, &Step), Deny> {
-        if call.state() != session.current {
-            return Err(Deny::TransitionDenied);
-        }
-        let state = self.table.state(&session.current).ok_or(Deny::InternalDeny)?;
-        if now.saturating_sub(session.entered_ms) > self.limits.state_ttl_ms {
-            self.relaxed(Deny::StateTimeout, session, call)?;
-        }
-        let visits = session.visits.get(&session.current).copied().unwrap_or(0);
-        if visits > state.visit_budget() {
-            self.relaxed(Deny::BudgetExhausted, session, call)?;
-        }
-        if state.is_terminal() {
-            return Err(Deny::TransitionDenied);
-        }
-        let row = state.row(call.tool()).ok_or(Deny::TransitionDenied)?;
-        for step in row.steps() {
-            if self.guard_admits(step, call)? {
-                return Ok((state, step));
-            }
-        }
-        Err(Deny::TransitionDenied)
-    }
-
-    /// Ask the rollout config what a firing guardrail means here, and record the answer before the effect.
-    ///
-    /// `Ok` means the call goes on: the guardrail is relaxed and, in `LogOnly`, the entry that names it is
-    /// already in the chain. `Err` is the denial the caller returns, which is the guardrail itself unless the
-    /// entry could not be written — a relaxed admit that cannot be recorded is [`Deny::InternalDeny`],
-    /// because a decision nobody can read back is the one outcome the chain exists to prevent. `Enforce` is
-    /// the answer for everything the document did not mention.
-    fn relaxed(&self, deny: Deny, session: &Session, call: &ToolCall) -> Result<(), Deny> {
-        let Some(guardrail) = Guardrail::of_deny(deny) else {
-            return Err(deny);
-        };
-        match self.rollout.resolve(&[guardrail]) {
-            Mode::Enforce => Err(deny),
-            Mode::LogOnly => {
-                self.record(
-                    &session.id,
-                    call.state(),
-                    call.tool(),
-                    call.arguments_digest(),
-                    Outcome::Logged(deny),
-                )
-                .map_err(|_| Deny::InternalDeny)
-            }
-            Mode::Off => Ok(()),
-        }
-    }
-
-    /// Ask one step's guard, and turn a panicking guard into a denial.
-    ///
-    /// The guard is the one implementation a deployment supplies, so it is also the one place a decision can
-    /// unwind. Catching it here rather than at the seam keeps the monitor's answer in its own vocabulary:
-    /// whatever the guard did, the worker is told [`Deny::InternalDeny`] and the state does not move.
-    fn guard_admits(&self, step: &Step, call: &ToolCall) -> Result<bool, Deny> {
-        match catch_unwind(AssertUnwindSafe(|| self.guards.admits(step.guard(), call))) {
-            Ok(admitted) => Ok(admitted),
-            Err(_) => Err(Deny::InternalDeny),
-        }
-    }
-
-    /// The half of the catalog check a table cannot make: the pin has to know the tool and admit it, and the
-    /// monitor has to hold the credential, or the call has no route out of this process at all.
-    fn reachable(&self, call: &ToolCall) -> Result<(), Deny> {
-        let Some(labels) = self.labels.get(call.tool()) else {
-            return Err(Deny::CatalogMismatch);
-        };
-        if labels.verdict() != Verdict::Admit {
-            return Err(Deny::CatalogMismatch);
-        }
-        match self.keys.credential(call.tool()) {
-            Some(_) => Ok(()),
-            None => Err(Deny::CatalogMismatch),
         }
     }
 

@@ -1,156 +1,28 @@
-//! The rollout document at the monitor: what a relaxed guardrail does to a real call.
+//! What a deployment document does to a real call: a relaxed guardrail, an escalation, and a hold.
 //!
-//! These four cases live in their own binary because `tests/monitor.rs` is at its size limit and does not need
-//! a second harness for four tests. The document is the only variable: every test here builds the same table,
-//! the same pin and the same clock as that suite, and changes nothing but the modes.
+//! The harness is in `tests/support`, shared with the other suites that build a monitor.
 
 pub mod support;
 
-use serde_json::{json, Value};
-use specfence::flags::{Guardrail, RolloutConfig};
-use specfence::lock::Lock;
-use specfence::monitor::{
-    verify, Clock, Config, Credential, Deny, Limits, MemorySink, Monitor, SessionToken, ToolCall,
-    Unavailable, Upstream,
-};
-use specfence::spec;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
-use support::{CATALOG_LOCK, TOOL_READ, TOOL_WRITE};
-
-const TABLE: &str = include_str!("fixtures/monitor.json");
-const SECRETS: [(&str, &str); 2] = [(TOOL_READ, "seed-for-read-1"), (TOOL_WRITE, "seed-for-write-1")];
-const DENIED: &str = "DENIED";
-const LOGGED: &str = "LOGGED";
-
-/// A clock a test moves: an expired deadline is arithmetic, not a sleep.
-#[derive(Default)]
-struct ManualClock(AtomicU64);
-
-impl Clock for ManualClock {
-    fn now_ms(&self) -> u64 {
-        self.0.load(Ordering::SeqCst)
-    }
-}
-
-impl ManualClock {
-    fn advance(&self, millis: u64) {
-        self.0.fetch_add(millis, Ordering::SeqCst);
-    }
-}
-
-struct Recorder {
-    calls: AtomicUsize,
-}
-
-impl Upstream for Recorder {
-    fn call(&self, _credential: &Credential, call: &ToolCall) -> Result<String, Unavailable> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(format!("ran {}", call.tool()))
-    }
-}
-
-struct Harness {
-    monitor: Monitor,
-    sink: Arc<MemorySink>,
-    clock: Arc<ManualClock>,
-    calls: Arc<Recorder>,
-}
-
-/// A document relaxing the state deadline, and one switching it off. Nothing else is named.
-fn document(mode: &str) -> String {
-    json!({
-        "version": 1,
-        "guardrails": [{ "id": Guardrail::StateTimeout.code(), "mode": mode }],
-    })
-    .to_string()
-}
-
-fn harness(mode: Option<&str>) -> Harness {
-    let pin = Lock::load(CATALOG_LOCK).expect("the pin this suite decides against");
-    let table = spec::parse(TABLE).expect("the monitor fixture parses");
-    let sink = Arc::new(MemorySink::new());
-    let clock = Arc::new(ManualClock::default());
-    let calls = Arc::new(Recorder {
-        calls: AtomicUsize::new(0),
-    });
-    let mut config = Config::new(calls.clone());
-    config.sink = sink.clone();
-    config.clock = clock.clone();
-    config.rollout = match mode {
-        Some(mode) => RolloutConfig::parse(&document(mode)).expect("the rollout document parses"),
-        None => RolloutConfig::default(),
-    };
-    let monitor = Monitor::new(&table, &pin, &SECRETS, config).expect("a monitor over the fixture table");
-    Harness {
-        monitor,
-        sink,
-        clock,
-        calls,
-    }
-}
-
-impl Harness {
-    fn open(&self) -> SessionToken {
-        self.monitor.open_session().expect("a fresh session").1
-    }
-
-    /// Move the clock past the deadline the monitor was built with.
-    fn expire(&self) {
-        self.clock.advance(Limits::default().state_ttl_ms + 1);
-    }
-
-    fn log(&self) -> String {
-        self.sink.text()
-    }
-
-    fn calls(&self) -> usize {
-        self.calls.calls.load(Ordering::SeqCst)
-    }
-}
-
-fn frame(token: &SessionToken, state: &str, tool: &str, args: &str) -> String {
-    format!(
-        r#"{{"token":"{}","state":"{state}","tool":"{tool}","args":{args}}}"#,
-        token.reveal()
-    )
-}
-
-/// The one place an audit line's verdict word is spelled, so a test cannot drift from the log.
-fn word(outcome: &str, deny: Deny) -> String {
-    format!("{outcome}:{}", deny.code())
-}
-
-/// The word a completed call is answered with, taken from the engine rather than spelled here.
-///
-/// One call the monitor admits with nothing relaxed is the baseline, so a rename on the wire fails this suite
-/// instead of passing against a copy of the old word.
-fn completion_word() -> String {
-    let h = harness(None);
-    let token = h.open();
-    let reply = h.monitor.serve(&frame(&token, "start", TOOL_READ, "{}"));
-    field(&reply, "reply")
-}
-
-fn field(reply: &str, name: &str) -> String {
-    let parsed: Value = serde_json::from_str(reply).expect("a reply is JSON");
-    parsed[name].as_str().expect("a string field").to_string()
-}
+use specfence::flags::Guardrail;
+use specfence::monitor::{verify, Deny};
+use support::*;
+use support::{TOOL_READ, TOOL_WRITE};
 
 #[test]
 fn the_state_deadline_denies_by_default() {
-    let h = harness(None);
+    let h = harness(TABLE, &[]);
     let token = h.open();
     h.expire();
     let reply = h.monitor.serve(&frame(&token, "start", TOOL_READ, "{}"));
-    assert_eq!(field(&reply, "code"), Deny::StateTimeout.code());
+    assert_eq!(field(&reply, "code"), Deny::StateTimeout.code().to_string());
     assert_eq!(h.calls(), 0, "an enforced deadline stops the call");
     assert!(h.log().contains(&word(DENIED, Deny::StateTimeout)));
 }
 
 #[test]
 fn a_logged_timeout_admits_and_says_so() {
-    let h = harness(Some("log-only"));
+    let h = harness(TABLE, &[(Guardrail::StateTimeout.code(), "log-only")]);
     let token = h.open();
     h.expire();
     let reply = h.monitor.serve(&frame(&token, "start", TOOL_READ, "{}"));
@@ -167,7 +39,7 @@ fn a_logged_timeout_admits_and_says_so() {
 
 #[test]
 fn an_off_timeout_admits_without_a_logged_entry() {
-    let h = harness(Some("off"));
+    let h = harness(TABLE, &[(Guardrail::StateTimeout.code(), "off")]);
     let token = h.open();
     h.expire();
     let reply = h.monitor.serve(&frame(&token, "start", TOOL_READ, "{}"));
@@ -185,11 +57,11 @@ fn an_off_timeout_admits_without_a_logged_entry() {
 /// worker cannot learn which pairs exist by letting its state expire.
 #[test]
 fn a_relaxed_timeout_still_refuses_an_unknown_pair() {
-    let h = harness(Some("log-only"));
+    let h = harness(TABLE, &[(Guardrail::StateTimeout.code(), "log-only")]);
     let token = h.open();
     h.expire();
     let reply = h.monitor.serve(&frame(&token, "start", TOOL_WRITE, "{}"));
-    assert_eq!(field(&reply, "code"), Deny::TransitionDenied.code());
+    assert_eq!(field(&reply, "code"), Deny::TransitionDenied.code().to_string());
     assert_eq!(h.calls(), 0, "the confinement still holds");
     let written: Vec<String> = h.log().lines().map(str::to_string).collect();
     assert_eq!(written.len(), 2, "{written:?}");
@@ -198,4 +70,143 @@ fn a_relaxed_timeout_still_refuses_an_unknown_pair() {
         written[1].ends_with(&word(DENIED, Deny::TransitionDenied)),
         "{written:?}"
     );
+}
+
+/// The table whose entry state has no budget left, so opening a session is already one visit past it.
+///
+/// It lives in a fixture rather than inline because the same key in a third source file is a literal three
+/// files have to keep in step, which is what `tests/support` exists to avoid.
+const SPENT: &str = include_str!("fixtures/spent.json");
+
+#[test]
+fn three_refusals_hold_the_session() {
+    let h = harness(TABLE, &[]);
+    let token = h.open();
+    for _ in 0..2 {
+        assert_eq!(
+            field(&h.monitor.serve(&frame(&token, "start", TOOL_WRITE, "{}")), "code"),
+            Deny::TransitionDenied.code().to_string()
+        );
+    }
+    assert_eq!(
+        h.log().matches(&word(DENIED, Deny::TransitionDenied)).count(),
+        2
+    );
+    assert_eq!(
+        field(&h.monitor.serve(&frame(&token, "start", TOOL_WRITE, "{}")), "code"),
+        Deny::TransitionDenied.code().to_string(),
+        "the third refusal is still the refusal it is"
+    );
+    assert!(
+        !h.log().contains(&word(DENIED, Deny::SessionHeld)),
+        "the crossing itself writes no line while the escalation is enforced"
+    );
+    let reply = h.monitor.serve(&frame(&token, "start", TOOL_READ, "{}"));
+    assert_eq!(field(&reply, "code"), Deny::SessionHeld.code().to_string());
+    assert_eq!(h.calls(), 0, "a held session reaches no tool");
+}
+
+/// A held session learns nothing about the table by varying what it names.
+#[test]
+fn a_held_session_learns_nothing() {
+    let h = harness(TABLE, &[]);
+    let token = h.open();
+    for _ in 0..3 {
+        h.monitor.serve(&frame(&token, "start", TOOL_WRITE, "{}"));
+    }
+    let answers: Vec<String> = [
+        frame(&token, "nowhere", TOOL_READ, "{}"),
+        frame(&token, "start", "fs.exec", "{}"),
+        frame(&token, "start", TOOL_READ, r#"{"path":"a.txt"}"#),
+    ]
+    .iter()
+    .map(|frame| field(&h.monitor.serve(frame), "code"))
+    .collect();
+    assert_eq!(
+        answers,
+        vec![Deny::SessionHeld.code().to_string(); 3],
+        "one code for every frame a held session sends"
+    );
+}
+
+/// Shadowed, the escalation records the crossing once and holds nobody.
+#[test]
+fn a_shadowed_escalation_does_not_hold() {
+    let h = harness(TABLE, &[(Guardrail::RepeatedBypass.code(), "log-only")]);
+    let token = h.open();
+    for _ in 0..3 {
+        h.monitor.serve(&frame(&token, "start", TOOL_WRITE, "{}"));
+    }
+    let log = h.log();
+    assert_eq!(
+        log.matches(&word(LOGGED, Deny::SessionHeld)).count(),
+        1,
+        "{log}"
+    );
+    completed(&h.monitor.serve(&frame(&token, "start", TOOL_READ, r#"{"path":"a.txt"}"#)));
+    assert_eq!(h.calls(), 1, "a shadowed escalation stops nothing");
+}
+
+/// A release restores one session, clears its counts, and says whether it restored anything.
+#[test]
+fn a_release_restores_one_session_and_clears_the_counts() {
+    let h = harness(TABLE, &[]);
+    let (first, first_token) = h.open_with_id();
+    let second_token = h.open();
+    for token in [&first_token, &second_token] {
+        for _ in 0..3 {
+            h.monitor.serve(&frame(token, "start", TOOL_WRITE, "{}"));
+        }
+    }
+    assert!(h.monitor.release(&first).expect("a release"));
+    completed(&h.monitor.serve(&frame(&first_token, "start", TOOL_READ, r#"{"path":"a.txt"}"#)));
+    assert_eq!(
+        field(&h.monitor.serve(&frame(&second_token, "start", TOOL_READ, "{}")), "code"),
+        Deny::SessionHeld.code().to_string(),
+        "the other session stays held"
+    );
+    assert!(
+        !h.monitor.release(&first).expect("a release"),
+        "a second release restored nothing"
+    );
+}
+
+/// A call that fires two guardrails is decided once, and the denial names the enforced one.
+#[test]
+fn two_firing_guardrails_resolve_once() {
+    let h = harness(SPENT, &[(Guardrail::StateTimeout.code(), "log-only")]);
+    let token = h.open();
+    h.expire();
+    let reply = h.monitor.serve(&frame(&token, "start", TOOL_READ, r#"{"path":"a.txt"}"#));
+    assert_eq!(
+        field(&reply, "code"),
+        Deny::BudgetExhausted.code().to_string(),
+        "the enforced guardrail names the denial, not the shadowed one"
+    );
+    let log = h.log();
+    assert!(
+        !log.contains(&word(LOGGED, Deny::StateTimeout)),
+        "a denial writes the denial only: {log}"
+    );
+    assert!(!log.contains(&word(DENIED, Deny::StateTimeout)), "{log}");
+    assert_eq!(h.calls(), 0);
+}
+
+/// Both relaxed, a call that fires both admits and says which two bounds it passed.
+#[test]
+fn two_relaxed_guardrails_both_reach_the_chain() {
+    let h = harness(
+        SPENT,
+        &[
+            (Guardrail::StateTimeout.code(), "log-only"),
+            (Guardrail::BudgetExhausted.code(), "log-only"),
+        ],
+    );
+    let token = h.open();
+    h.expire();
+    completed(&h.monitor.serve(&frame(&token, "start", TOOL_READ, r#"{"path":"a.txt"}"#)));
+    let log = h.log();
+    assert!(log.contains(&word(LOGGED, Deny::StateTimeout)), "{log}");
+    assert!(log.contains(&word(LOGGED, Deny::BudgetExhausted)), "{log}");
+    assert_eq!(h.calls(), 1, "the call ran");
 }

@@ -9,6 +9,10 @@
 use crate::catalog::CATALOG_MISMATCH;
 use std::fmt;
 
+/// The code a held session is refused with. It is this module's own rather than the verifier's, because the
+/// verifier has no opinion about a session that has been refused too often.
+pub const SESSION_HELD: &str = "SESSION_HELD";
+
 /// Every way a decided call is refused.
 ///
 /// The codes are the wire format. A worker gets a `code` from [`Deny::code`] and a `reply` of `DENIED`, and
@@ -33,17 +37,23 @@ pub enum Deny {
     /// The monitor could not decide: a guard panicked, a decision could not be logged, or an invariant
     /// that only a bug can break did not hold. Never a fallthrough to a default.
     InternalDeny,
+    /// One guardrail has refused this session as often as the denials ledger allows, so the session is held
+    /// until an operator releases it. It has no guardrail of its own, because it is not something the engine
+    /// decided: the escalation is configured as `flags::Guardrail::RepeatedBypass`, which is a document key,
+    /// and this is the code a worker is told.
+    SessionHeld,
 }
 
 impl Deny {
     /// Every variant, in the order [`Deny::index`] names them.
-    pub const ALL: [Deny; 6] = [
+    pub const ALL: [Deny; 7] = [
         Deny::TransitionDenied,
         Deny::StateTimeout,
         Deny::BudgetExhausted,
         Deny::ArgumentInvalid,
         Deny::CatalogMismatch,
         Deny::InternalDeny,
+        Deny::SessionHeld,
     ];
 
     /// The stable code string. The match has no wildcard arm, so a new variant fails to compile here
@@ -61,6 +71,7 @@ impl Deny {
             Deny::ArgumentInvalid => "ARGUMENT_INVALID",
             Deny::CatalogMismatch => CATALOG_MISMATCH,
             Deny::InternalDeny => "INTERNAL_DENY",
+            Deny::SessionHeld => SESSION_HELD,
         }
     }
 
@@ -78,6 +89,7 @@ impl Deny {
             Deny::ArgumentInvalid => 3,
             Deny::CatalogMismatch => 4,
             Deny::InternalDeny => 5,
+            Deny::SessionHeld => 6,
         }
     }
 }

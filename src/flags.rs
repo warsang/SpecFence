@@ -8,12 +8,14 @@
 //!
 //! Two properties are not configurable and are the reason the file is small:
 //!
-//! - **A locked guardrail has no mode, only a refusal.** Ten of the twelve are capped at [`Mode::Enforce`],
+//! - **A locked guardrail has no mode, only a refusal.** Ten of the thirteen are capped at [`Mode::Enforce`],
 //!   `EXFILTRATION` among them: a chart that fails verification is never run, so there is no mode in which
 //!   relaxing it would mean anything except running an unverified table. The visit budget is capped at
 //!   [`Mode::LogOnly`] because it is the runtime half of the bound the verifier's `UNBOUNDED_LOOP` check
-//!   assumes, so switching it off would leave a cycle with no bound at all. The state deadline is the one
-//!   guardrail that may be switched off.
+//!   assumes, so switching it off would leave a cycle with no bound at all. The repeated-bypass escalation is
+//!   capped the same way, because it fires only after the engine has already refused the same session three
+//!   times and switching it off would make the silence a decision nobody recorded. The state deadline is the
+//!   one guardrail that may be switched off.
 //! - **Absence is `Enforce`.** A guardrail a document does not mention is enforced, so a guardrail added in a
 //!   later release is enforced against an old file rather than absent from it. This is the opposite of the
 //!   usual feature-flag default and it is the only default a security boundary can hold.
@@ -160,11 +162,17 @@ pub enum Guardrail {
     StateTimeout,
     /// The state, or the state it would enter, has been used as often as its visit budget allows.
     BudgetExhausted,
+    /// One guardrail has refused one session as often as the denials ledger allows, and the session is held.
+    ///
+    /// This is the one guardrail with no denial of its own: the worker is told `SESSION_HELD`, which is what
+    /// happened, while a document configures the escalation under `REPEATED_BYPASS`, which is what was
+    /// counted. Two names because they are two things — the engine's answer and the document's key.
+    RepeatedBypass,
 }
 
 impl Guardrail {
     /// Every guardrail, in the order [`Guardrail::index`] names them.
-    pub const ALL: [Guardrail; 12] = [
+    pub const ALL: [Guardrail; 13] = [
         Guardrail::Exfiltration,
         Guardrail::DeadEnd,
         Guardrail::TrapCycle,
@@ -177,6 +185,7 @@ impl Guardrail {
         Guardrail::InternalDeny,
         Guardrail::StateTimeout,
         Guardrail::BudgetExhausted,
+        Guardrail::RepeatedBypass,
     ];
 
     /// The stable code, taken from the engine rather than written again here.
@@ -197,6 +206,23 @@ impl Guardrail {
             Guardrail::InternalDeny => Deny::InternalDeny.code(),
             Guardrail::StateTimeout => Deny::StateTimeout.code(),
             Guardrail::BudgetExhausted => Deny::BudgetExhausted.code(),
+            Guardrail::RepeatedBypass => crate::monitor::SESSION_HELD,
+        }
+    }
+
+    /// The denial this guardrail is, for the six a decision can fire.
+    ///
+    /// `None` for the chart-level guardrails, which never reach a call, and for the escalation, whose denial
+    /// is the ledger's own output rather than a firing this is asked about.
+    pub fn deny(self) -> Option<Deny> {
+        match self {
+            Guardrail::TransitionDenied => Some(Deny::TransitionDenied),
+            Guardrail::StateTimeout => Some(Deny::StateTimeout),
+            Guardrail::BudgetExhausted => Some(Deny::BudgetExhausted),
+            Guardrail::ArgumentInvalid => Some(Deny::ArgumentInvalid),
+            Guardrail::CatalogMismatch => Some(Deny::CatalogMismatch),
+            Guardrail::InternalDeny => Some(Deny::InternalDeny),
+            _ => None,
         }
     }
 
@@ -209,6 +235,11 @@ impl Guardrail {
     /// `StateTimeout` may go as far as `Off`. It bounds how long one state may stand, and admitting a call past
     /// it cannot grant a transition the table does not hold.
     ///
+    /// `RepeatedBypass` is capped at `LogOnly`: it is the escalation the denials ledger raises when one
+    /// guardrail has refused one session three times, and a deployment may shadow it to measure how often that
+    /// would have happened, but switching it off would make the ledger's silence indistinguishable from its
+    /// agreement.
+    ///
     /// `BudgetExhausted` is capped at `LogOnly`, because the visit budget is the runtime half of the bound the
     /// verifier checked: `Rejection::UnboundedLoop` accepts a cycle only because the per-state budgets the
     /// table declares keep its authorised work inside `MAX_TOTAL_CALLS`. Switching the budget off leaves a
@@ -217,7 +248,7 @@ impl Guardrail {
     pub fn ceiling(self) -> Mode {
         match self {
             Guardrail::StateTimeout => Mode::Off,
-            Guardrail::BudgetExhausted => Mode::LogOnly,
+            Guardrail::BudgetExhausted | Guardrail::RepeatedBypass => Mode::LogOnly,
             _ => Mode::Enforce,
         }
     }
@@ -238,6 +269,7 @@ impl Guardrail {
             Deny::ArgumentInvalid => Some(Guardrail::ArgumentInvalid),
             Deny::CatalogMismatch => Some(Guardrail::CatalogMismatch),
             Deny::InternalDeny => Some(Guardrail::InternalDeny),
+            Deny::SessionHeld => None,
         }
     }
 
@@ -261,6 +293,7 @@ impl Guardrail {
             Guardrail::InternalDeny => 9,
             Guardrail::StateTimeout => 10,
             Guardrail::BudgetExhausted => 11,
+            Guardrail::RepeatedBypass => 12,
         }
     }
 }
